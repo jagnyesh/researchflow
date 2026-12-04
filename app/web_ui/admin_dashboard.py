@@ -1517,7 +1517,11 @@ def display_sql_approval(data):
     recommendations = data.get("recommendations", [])
     if recommendations:
         st.info(
-            "**Recommendations**\n" + "\n".join(_no_latex(f"- {rec}") for rec in recommendations)
+            "**Recommendations**\n"
+            + "\n".join(
+                _no_latex(f"- {rec.get('suggestion', rec) if isinstance(rec, dict) else rec}")
+                for rec in recommendations
+            )
         )
 
 
