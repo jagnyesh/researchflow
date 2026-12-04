@@ -39,7 +39,7 @@ from app.langchain_orchestrator.approval_bridge import (
 
 # Import database models for AgentExecution tracking
 from app.database import get_db_session, AgentExecution, Approval, DATABASE_URL
-from app.database.workflow_states import STATE_INFO
+from app.database.workflow_states import STATE_INFO, WorkflowState
 from app.schemas._errors import failure_text, log_internal_error
 from sqlalchemy import func, select
 
@@ -1502,7 +1502,7 @@ class FullWorkflow:
         run_type="chain",
         name="ResearchFlow_FullWorkflow",
         tags=["workflow", "langgraph", "research", "production"],
-        metadata={"version": "1.0.0", "total_states": 23, "sprint": "5"},
+        metadata={"version": "1.0.0", "total_states": len(WorkflowState), "sprint": "5"},
     )
     async def run(
         self, initial_state: FullWorkflowState, config: Optional[RunnableConfig] = None
