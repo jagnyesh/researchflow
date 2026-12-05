@@ -1,8 +1,9 @@
 name: Attestation
 
 # Sets the `attestation` commit status on a PR's head: success only when the repo owner's newest
-# unedited review attestation names that head, its root attestation's Findings parse, and the PR body
-# has a filled Red-first: line (scripts/attestation.sh decides; the rules live in
+# unedited review attestation names that head, or the head is a clean merge from main of the root
+# attestation's commit (the Step 7.4 checks, run here with no comment; ADR 0044), its root
+# attestation's Findings parse, and the PR body has a filled Red-first: line (scripts/attestation.sh decides; the rules live in
 # .claude/skills/validate-and-ship/SKILL.md Steps 1 and 7-8). Once `attestation` is a required check on
 # main, GitHub refuses any merge, by any route, whose head has no current attestation.
 #
