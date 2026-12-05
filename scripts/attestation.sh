@@ -147,10 +147,20 @@ status_decision() {
   root_verdict=$(sed -E 's/^ROOT [^ ]+ verdict=(.*)$/\1/' <<<"$root")
 
   if [ "$state" != head ]; then
-    if [ "$verdict" = BLOCK ]; then
-      emit failure "Newest attestation's verdict is BLOCK."
-      return
-    fi
+    # The newest attestation's own verdict must be one that passes when it names the head, so an
+    # allowlist, never a denylist: a carry-shaped BLOCK or a typo must not turn green on Update branch.
+    case "$carried:$verdict" in
+      none:SHIP | none:SHIP-WITH-FIXES) ;;
+      none:*)
+        emit failure "Newest attestation's verdict is ${verdict}, not SHIP or SHIP-WITH-FIXES."
+        return
+        ;;
+      *:"SHIP (carried forward)" | *:SHIP) ;;
+      *)
+        emit failure "Carry-forward's own verdict is ${verdict}, not SHIP (carried forward)."
+        return
+        ;;
+    esac
     # Update branch moved the head: carry the root across it when the 7.4 checks pass (ADR 0044).
     carry_root "Newest attestation covers ${s:0:7}, head is ${head:0:7}" \
       "Head ${head:0:7} carries root ${root_commit:0:7} ($root_verdict) across a clean merge from main."
