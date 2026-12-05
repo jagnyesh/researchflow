@@ -695,13 +695,13 @@ def test_status_carry_forward_uses_newest_non_carry_root(fake_gh, repo):
     assert state == "success"
 
 
-def test_status_carry_forward_with_ship_with_fixes_root_fails(fake_gh, repo):
+def test_status_carry_forward_with_ship_with_fixes_root_succeeds(fake_gh, repo):
+    # ADR 0044: a SHIP-WITH-FIXES root names the commit with its fixes, so it carries like SHIP.
     old, m, new = carry_setup(repo)
     pr = carried_pr(old, new)
     with_verdict(pr["comments"][0], "SHIP-WITH-FIXES")
-    state, _, desc = parse(status(fake_gh, pr, cwd=repo.work))
-    assert state == "failure"
-    assert "root" in desc
+    state, head, _ = parse(status(fake_gh, pr, cwd=repo.work))
+    assert (state, head) == ("success", new)
 
 
 def test_status_quoted_heading_mid_comment_is_not_an_attestation(fake_gh):
@@ -970,5 +970,105 @@ def test_status_a_non_owner_copy_does_not_cure_a_malformed_owner_root(fake_gh):
     copy_["authorAssociation"] = "NONE"
     pr["comments"].append(copy_)
     state, _, desc = parse(status(fake_gh, pr, raw=True))
+    assert state == "failure"
+    assert desc.startswith("Root attestation's Findings don't parse:")
+
+
+# ------------------------------------- automatic carry-forward (#564, ADR 0044; real git)
+
+
+def root_only_pr(old, new, verdict=None):
+    """pr484's root attestation of `old`, no carry-forward comment, head `new`."""
+    pr = carried_pr(old, new)
+    pr["comments"] = pr["comments"][:1]
+    if verdict:
+        with_verdict(pr["comments"][0], verdict)
+    return pr
+
+
+def test_status_update_branch_on_a_ship_root_succeeds_with_no_comment(fake_gh, repo):
+    old, m, new = carry_setup(repo)
+    state, head, desc = parse(status(fake_gh, root_only_pr(old, new), cwd=repo.work))
+    assert (state, head) == ("success", new)
+    assert old[:7] in desc
+
+
+def test_status_update_branch_on_a_ship_with_fixes_root_succeeds(fake_gh, repo):
+    old, m, new = carry_setup(repo)
+    pr = root_only_pr(old, new, verdict="SHIP-WITH-FIXES")
+    state, head, desc = parse(status(fake_gh, pr, cwd=repo.work))
+    assert (state, head) == ("success", new)
+    assert "SHIP-WITH-FIXES" in desc
+
+
+def test_status_update_branch_with_a_file_main_also_changed_fails(fake_gh, repo):
+    old, m, new = carry_setup(repo, both_sides=True)
+    state, head, desc = parse(status(fake_gh, root_only_pr(old, new), cwd=repo.work))
+    assert (state, head) == ("failure", new)
+    assert "tree-ok" in desc
+
+
+def test_status_commit_pushed_after_the_attestation_then_main_merged_fails(fake_gh, repo):
+    old, m, new = carry_setup(repo)
+    # A commit the review never saw, then Update branch on top of it.
+    git(repo.work, "checkout", "-q", "-B", "pr4", old)
+    commit_file(repo.work, "unreviewed.txt", "x\n", "pushed after the attestation")
+    git(repo.work, "merge", "-q", "--no-ff", "-m", "merge main", "main")
+    head = git(repo.work, "rev-parse", "HEAD")
+    publish(repo, head, m)
+    state, _, desc = parse(status(fake_gh, root_only_pr(old, head), cwd=repo.work))
+    assert state == "failure"
+    assert "tree-ok" in desc
+
+
+def test_status_non_merge_commit_pushed_after_the_attestation_fails(fake_gh, repo):
+    old, m, new = carry_setup(repo)
+    git(repo.work, "checkout", "-q", old)
+    plain = commit_file(repo.work, "more.txt", "x\n", "plain push")
+    publish(repo, plain, m)
+    state, _, desc = parse(status(fake_gh, root_only_pr(old, plain), cwd=repo.work))
+    assert state == "failure"
+    assert "main-ok lineage-ok tree-ok" in desc
+
+
+def test_status_update_branch_on_a_block_root_fails(fake_gh, repo):
+    old, m, new = carry_setup(repo)
+    pr = root_only_pr(old, new, verdict="BLOCK")
+    state, _, desc = parse(status(fake_gh, pr, cwd=repo.work))
+    assert state == "failure"
+    assert "root" in desc
+
+
+def test_status_update_branch_twice_still_carries_the_root(fake_gh, repo):
+    old, m, new = carry_setup(repo)
+    git(repo.work, "checkout", "-q", "main")
+    m2 = commit_file(repo.work, "main2.txt", "main again\n", "main moves again")
+    git(repo.work, "checkout", "-q", "pr")
+    git(repo.work, "merge", "-q", "--no-ff", "-m", "merge main again", "main")
+    new2 = git(repo.work, "rev-parse", "HEAD")
+    publish(repo, new2, m2)
+    state, head, _ = parse(status(fake_gh, root_only_pr(old, new2), cwd=repo.work))
+    assert (state, head) == ("success", new2)
+
+
+def test_status_update_branch_after_a_manual_carry_forward_carries_the_root(fake_gh, repo):
+    old, m, new = carry_setup(repo)
+    git(repo.work, "checkout", "-q", "main")
+    m2 = commit_file(repo.work, "main2.txt", "main again\n", "main moves again")
+    git(repo.work, "checkout", "-q", "pr")
+    git(repo.work, "merge", "-q", "--no-ff", "-m", "merge main again", "main")
+    new2 = git(repo.work, "rev-parse", "HEAD")
+    publish(repo, new2, m2)
+    # The newest attestation is the manual carry to `new`, now stale.
+    state, head, _ = parse(status(fake_gh, carried_pr(old, new), head=new2, cwd=repo.work))
+    assert (state, head) == ("success", new2)
+
+
+def test_status_update_branch_on_a_malformed_root_reports_the_format(fake_gh, repo):
+    # #484's recorded root writes its findings inline, as #539's does.
+    old, m, new = carry_setup(repo)
+    pr = root_only_pr(old, new)
+    pr["body"] = RED_FIRST_BODY
+    state, _, desc = parse(status(fake_gh, pr, cwd=repo.work, raw=True))
     assert state == "failure"
     assert desc.startswith("Root attestation's Findings don't parse:")
