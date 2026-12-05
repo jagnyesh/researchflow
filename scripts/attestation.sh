@@ -58,15 +58,22 @@ read_attestations() {
 # Succeeds only when all three print, then adds a "main=<sha> tree=<sha>" line. $1 is the root: the Reviewed-Commit of the newest owner
 # attestation that is not itself a carry-forward.
 carry_checks() {
-  local old=$1 new main mb t ok=0
+  local old=$1 new main mb t nm ok=0
   [[ $old =~ ^[0-9a-f]{40}$ ]] || { echo "BAD-ROOT"; return 1; }
-  new=$(gh_retry pr view "$pr" --json headRefOid -q .headRefOid)
-  git fetch -q origin main "pull/$pr/head"
+  # Exit 3 when gh or the fetch fails: the checks couldn't run, which isn't a failed check.
+  new=$(gh_retry pr view "$pr" --json headRefOid -q .headRefOid) || return 3
+  git fetch -q origin main "pull/$pr/head" || return 3
   main=$(git rev-parse --verify -q "$new^2") || { echo NOT-A-MERGE; return 1; }
   # What was merged is main.
   if git merge-base --is-ancestor "$main" origin/main; then echo main-ok; ok=$((ok + 1)); fi
-  # No rewrite since the review.
-  if git merge-base --is-ancestor "$old" "$new"; then echo lineage-ok; ok=$((ok + 1)); fi
+  # No rewrite since the review, and every commit since that isn't on main is a merge. A rebase
+  # merge replays non-merge commits, so one hidden behind a merge (or an octopus parent) would land
+  # unreviewed even though the head's tree matches.
+  if git merge-base --is-ancestor "$old" "$new" \
+    && nm=$(git rev-list --no-merges "$new" ^"$old" ^"$main") && [ -z "$nm" ]; then
+    echo lineage-ok
+    ok=$((ok + 1))
+  fi
   # No file changed on both sides since they diverged (so git never merged file contents and no
   # merge driver, .gitattributes or rename-following shaped the result), and the new head's tree is
   # exactly what git produces by merging the reviewed commit with that main commit.
@@ -140,6 +147,10 @@ status_decision() {
   root_verdict=$(sed -E 's/^ROOT [^ ]+ verdict=(.*)$/\1/' <<<"$root")
 
   if [ "$state" != head ]; then
+    if [ "$verdict" = BLOCK ]; then
+      emit failure "Newest attestation's verdict is BLOCK."
+      return
+    fi
     # Update branch moved the head: carry the root across it when the 7.4 checks pass (ADR 0044).
     carry_root "Newest attestation covers ${s:0:7}, head is ${head:0:7}" \
       "Head ${head:0:7} carries root ${root_commit:0:7} ($root_verdict) across a clean merge from main."
@@ -180,7 +191,7 @@ status_decision() {
 # three checks pass on the head, and the root passes the format rules. $1 starts each failure's
 # description; $2 is the success description. Uses status_decision's locals.
 carry_root() {
-  local checks want missing="" problem
+  local checks want missing="" problem rc=0
   case "$root_verdict" in
     SHIP | SHIP-WITH-FIXES) ;;
     *)
@@ -188,7 +199,8 @@ carry_root() {
       return
       ;;
   esac
-  checks=$(carry_checks "$root_commit" 2>/dev/null || true)
+  checks=$(carry_checks "$root_commit") || rc=$?
+  [ "$rc" -ne 3 ] || return 3
   for want in main-ok lineage-ok tree-ok; do
     grep -qx "$want" <<<"$checks" || missing="$missing $want"
   done
@@ -233,10 +245,12 @@ case "$cmd" in
     ;;
   status)
     before=$(gh_retry pr view "$pr" --json headRefOid -q .headRefOid)
-    result=$(status_decision)
+    result=$(status_decision) && rc=0 || rc=$?
     after=$(gh_retry pr view "$pr" --json headRefOid -q .headRefOid)
-    # A push during the check means the result may describe the old head; the push's own run decides.
+    # A push during the check means the result may describe the old head (or the carry fetched a newer
+    # one); the push's own run decides.
     [ "$before" = "$after" ] || { echo "head moved during the check ($before -> $after)" >&2; exit 3; }
+    [ "$rc" -eq 0 ] || exit "$rc"
     printf '%s\n' "$result"
     ;;
   *) usage ;;

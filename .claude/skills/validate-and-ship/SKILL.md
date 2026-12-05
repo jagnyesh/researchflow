@@ -100,7 +100,7 @@ The Step 2 verdict must live on the PR as a comment bound to the exact commit it
    scripts/attestation.sh carry <PR number> <the ROOT line's commit from the 7.5 reader>
    ```
 
-   It fetches `origin main` and `pull/<n>/head`, prints `NOT-A-MERGE` or each of `main-ok`, `lineage-ok` and `tree-ok` that holds, and exits 0 only when all three print. A final `main=<sha> tree=<sha>` line feeds the comment's Basis line. `main-ok` means the new head's second parent is on `origin/main`. `lineage-ok` means the root is an ancestor of the new head, so nothing was rewritten since the review. `tree-ok` means two things:
+   It fetches `origin main` and `pull/<n>/head`, prints `NOT-A-MERGE` or each of `main-ok`, `lineage-ok` and `tree-ok` that holds, and exits 0 only when all three print. A final `main=<sha> tree=<sha>` line feeds the comment's Basis line. `main-ok` means the new head's second parent is on `origin/main`. `lineage-ok` means the root is an ancestor of the new head, so nothing was rewritten since the review, and every commit since the root that isn't on main is a merge. A rebase merge replays non-merge commits, so one hidden behind a merge commit (or an octopus parent) would land unreviewed even when the head's tree matches (#564 review). `tree-ok` means two things:
 
    - **No file was changed by both the PR and main since they diverged.** So git never had to merge file contents, and no merge driver, `merge.default` setting, `.gitattributes` or rename-following can shape the result. `-c merge.directoryRenames=false` stops git moving a file the PR added into a directory that main renamed. The #361 review got a real conflict to pass as "clean" through each of those, until this guard replaced an attribute check.
    - **The new head's tree is exactly what git produces by merging the reviewed commit with that main commit.**
@@ -145,7 +145,7 @@ The Step 2 verdict must live on the PR as a comment bound to the exact commit it
 Honesty note: attestation author and merge actor are the same `gh` account — the value is the timestamped, SHA-bound, append-only record, not identity separation. The 7.5 reader keeps other accounts' attestations and edited ones from counting. It doesn't separate the reviewer from the merge actor, and it can't see a comment that someone with write access deleted. A separate reviewer bot token is a future upgrade, not a claim this design already makes.
 
 ### 8. Watch CI; merge by class
-Watch the workflow **runs** for the attested SHA (the full 40 characters; a short SHA silently matches no runs), not the check list (background it):
+Watch the workflow **runs** for the attested SHA (the full 40 characters; a short SHA silently matches no runs), not the check list (background it). After a carry with no comment (7.4), the attested SHA is the head that `scripts/attestation.sh status <n>` prints with `success`, not the root's commit:
 
 ```bash
 until gh run list --commit <attested-sha> --json status -q 'length > 0 and all(.[]; .status == "completed")' | grep -qx true; do sleep 45; done
