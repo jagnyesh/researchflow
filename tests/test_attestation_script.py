@@ -258,11 +258,13 @@ def test_status_unknown_verdict_fails(fake_gh):
     assert parse(status(fake_gh, pr))[0] == "failure"
 
 
-def test_status_stale_attestation_fails(fake_gh):
+def test_status_stale_attestation_fails(fake_gh, repo):
     pr = load("pr484.json")
     pr["comments"] = [comment(pr, 0)]
     pr["headRefOid"] = PR484_HEAD  # pushed after the review of bba4918
-    state, _, desc = parse(status(fake_gh, pr))
+    # The carry needs a clone; this one has neither commit, so no carry passes.
+    git(repo.work, "push", "-q", "origin", "HEAD:refs/pull/1/head")
+    state, _, desc = parse(status(fake_gh, pr, cwd=repo.work))
     assert state == "failure"
     assert "bba4918" in desc
 
@@ -695,13 +697,13 @@ def test_status_carry_forward_uses_newest_non_carry_root(fake_gh, repo):
     assert state == "success"
 
 
-def test_status_carry_forward_with_ship_with_fixes_root_fails(fake_gh, repo):
+def test_status_carry_forward_with_ship_with_fixes_root_succeeds(fake_gh, repo):
+    # ADR 0044: a SHIP-WITH-FIXES root names the commit with its fixes, so it carries like SHIP.
     old, m, new = carry_setup(repo)
     pr = carried_pr(old, new)
     with_verdict(pr["comments"][0], "SHIP-WITH-FIXES")
-    state, _, desc = parse(status(fake_gh, pr, cwd=repo.work))
-    assert state == "failure"
-    assert "root" in desc
+    state, head, _ = parse(status(fake_gh, pr, cwd=repo.work))
+    assert (state, head) == ("success", new)
 
 
 def test_status_quoted_heading_mid_comment_is_not_an_attestation(fake_gh):
@@ -972,3 +974,236 @@ def test_status_a_non_owner_copy_does_not_cure_a_malformed_owner_root(fake_gh):
     state, _, desc = parse(status(fake_gh, pr, raw=True))
     assert state == "failure"
     assert desc.startswith("Root attestation's Findings don't parse:")
+
+
+# ------------------------------------- automatic carry-forward (#564, ADR 0044; real git)
+
+
+def root_only_pr(old, new, verdict=None):
+    """pr484's root attestation of `old`, no carry-forward comment, head `new`."""
+    pr = carried_pr(old, new)
+    pr["comments"] = pr["comments"][:1]
+    if verdict:
+        with_verdict(pr["comments"][0], verdict)
+    return pr
+
+
+def test_status_update_branch_on_a_ship_root_succeeds_with_no_comment(fake_gh, repo):
+    old, m, new = carry_setup(repo)
+    state, head, desc = parse(status(fake_gh, root_only_pr(old, new), cwd=repo.work))
+    assert (state, head) == ("success", new)
+    assert old[:7] in desc
+
+
+def test_status_update_branch_on_a_ship_with_fixes_root_succeeds(fake_gh, repo):
+    old, m, new = carry_setup(repo)
+    pr = root_only_pr(old, new, verdict="SHIP-WITH-FIXES")
+    state, head, desc = parse(status(fake_gh, pr, cwd=repo.work))
+    assert (state, head) == ("success", new)
+    assert "SHIP-WITH-FIXES" in desc
+
+
+def test_status_update_branch_with_a_file_main_also_changed_fails(fake_gh, repo):
+    old, m, new = carry_setup(repo, both_sides=True)
+    state, head, desc = parse(status(fake_gh, root_only_pr(old, new), cwd=repo.work))
+    assert (state, head) == ("failure", new)
+    assert "tree-ok" in desc
+
+
+def test_status_commit_pushed_after_the_attestation_then_main_merged_fails(fake_gh, repo):
+    old, m, new = carry_setup(repo)
+    # A commit the review never saw, then Update branch on top of it.
+    git(repo.work, "checkout", "-q", "-B", "pr4", old)
+    commit_file(repo.work, "unreviewed.txt", "x\n", "pushed after the attestation")
+    git(repo.work, "merge", "-q", "--no-ff", "-m", "merge main", "main")
+    head = git(repo.work, "rev-parse", "HEAD")
+    publish(repo, head, m)
+    state, _, desc = parse(status(fake_gh, root_only_pr(old, head), cwd=repo.work))
+    assert state == "failure"
+    assert "tree-ok" in desc
+
+
+def test_status_non_merge_commit_pushed_after_the_attestation_fails(fake_gh, repo):
+    old, m, new = carry_setup(repo)
+    git(repo.work, "checkout", "-q", old)
+    plain = commit_file(repo.work, "more.txt", "x\n", "plain push")
+    publish(repo, plain, m)
+    state, _, desc = parse(status(fake_gh, root_only_pr(old, plain), cwd=repo.work))
+    assert state == "failure"
+    assert "main-ok lineage-ok tree-ok" in desc
+
+
+def test_status_update_branch_on_a_block_root_fails(fake_gh, repo):
+    old, m, new = carry_setup(repo)
+    pr = root_only_pr(old, new, verdict="BLOCK")
+    state, _, desc = parse(status(fake_gh, pr, cwd=repo.work))
+    assert state == "failure"
+    assert "BLOCK" in desc
+
+
+def test_status_update_branch_twice_still_carries_the_root(fake_gh, repo):
+    old, m, new = carry_setup(repo)
+    git(repo.work, "checkout", "-q", "main")
+    m2 = commit_file(repo.work, "main2.txt", "main again\n", "main moves again")
+    git(repo.work, "checkout", "-q", "pr")
+    git(repo.work, "merge", "-q", "--no-ff", "-m", "merge main again", "main")
+    new2 = git(repo.work, "rev-parse", "HEAD")
+    publish(repo, new2, m2)
+    state, head, _ = parse(status(fake_gh, root_only_pr(old, new2), cwd=repo.work))
+    assert (state, head) == ("success", new2)
+
+
+def test_status_update_branch_after_a_manual_carry_forward_carries_the_root(fake_gh, repo):
+    old, m, new = carry_setup(repo)
+    git(repo.work, "checkout", "-q", "main")
+    m2 = commit_file(repo.work, "main2.txt", "main again\n", "main moves again")
+    git(repo.work, "checkout", "-q", "pr")
+    git(repo.work, "merge", "-q", "--no-ff", "-m", "merge main again", "main")
+    new2 = git(repo.work, "rev-parse", "HEAD")
+    publish(repo, new2, m2)
+    # The newest attestation is the manual carry to `new`, now stale.
+    state, head, _ = parse(status(fake_gh, carried_pr(old, new), head=new2, cwd=repo.work))
+    assert (state, head) == ("success", new2)
+
+
+def test_status_update_branch_on_a_malformed_root_reports_the_format(fake_gh, repo):
+    # #484's recorded root writes its findings inline, as #539's does.
+    old, m, new = carry_setup(repo)
+    pr = root_only_pr(old, new)
+    pr["body"] = RED_FIRST_BODY
+    state, _, desc = parse(status(fake_gh, pr, cwd=repo.work, raw=True))
+    assert state == "failure"
+    assert desc.startswith("Root attestation's Findings don't parse:")
+
+
+def evil_merge_setup(repo):
+    """An unreviewed commit after the root, then a merge from main amended to drop its file again."""
+    old, m, new = carry_setup(repo)
+    git(repo.work, "checkout", "-q", "-B", "evil", old)
+    commit_file(repo.work, "evil.txt", "evil\n", "unreviewed commit after the attestation")
+    git(repo.work, "merge", "-q", "--no-ff", "-m", "merge main", "main")
+    git(repo.work, "rm", "-q", "evil.txt")
+    git(repo.work, "commit", "-q", "--amend", "--no-edit")
+    head = git(repo.work, "rev-parse", "HEAD")
+    publish(repo, head, m)
+    return old, m, head
+
+
+def test_carry_merge_that_hides_an_unreviewed_commit_fails_lineage_ok(fake_gh, repo):
+    # The tree matches, but a rebase merge would replay the unreviewed commit onto main.
+    old, m, head = evil_merge_setup(repo)
+    r = run_carry(fake_gh, repo, old, head)
+    assert r.returncode == 1
+    assert r.stdout.splitlines() == ["main-ok", "tree-ok"]
+
+
+def test_status_update_branch_hiding_an_unreviewed_commit_fails(fake_gh, repo):
+    old, m, head = evil_merge_setup(repo)
+    state, _, desc = parse(status(fake_gh, root_only_pr(old, head), cwd=repo.work))
+    assert state == "failure"
+    assert "lineage-ok" in desc
+
+
+def test_status_octopus_merge_with_an_unreviewed_parent_fails(fake_gh, repo):
+    old, m, new = carry_setup(repo)
+    git(repo.work, "checkout", "-q", "-b", "side", old)
+    commit_file(repo.work, "evil.txt", "evil\n", "evil add")
+    git(repo.work, "rm", "-q", "evil.txt")
+    git(repo.work, "commit", "-q", "-m", "evil rm")
+    side = git(repo.work, "rev-parse", "HEAD")
+    git(repo.work, "checkout", "-q", "-B", "oct", old)
+    git(repo.work, "merge", "-q", "--no-ff", "-m", "octopus", m, side)
+    head = git(repo.work, "rev-parse", "HEAD")
+    publish(repo, head, m)
+    state, _, desc = parse(status(fake_gh, root_only_pr(old, head), cwd=repo.work))
+    assert state == "failure"
+    assert "lineage-ok" in desc
+
+
+def test_status_stale_carry_forward_with_a_block_verdict_fails(fake_gh, repo):
+    old, m, new = carry_setup(repo)
+    git(repo.work, "checkout", "-q", "main")
+    m2 = commit_file(repo.work, "main2.txt", "main again\n", "main moves again")
+    git(repo.work, "checkout", "-q", "pr")
+    git(repo.work, "merge", "-q", "--no-ff", "-m", "merge main again", "main")
+    new2 = git(repo.work, "rev-parse", "HEAD")
+    publish(repo, new2, m2)
+    pr = carried_pr(old, new, carry_verdict="BLOCK")
+    state, _, desc = parse(status(fake_gh, pr, head=new2, cwd=repo.work))
+    assert state == "failure"
+    assert "BLOCK" in desc
+
+
+def test_status_gh_failure_inside_the_carry_exits_3(fake_gh, repo):
+    # Calls: status's head, status_decision's head, the reader, then carry_checks' head.
+    old, m, new = carry_setup(repo)
+    Path(fake_gh.env["FAKE_GH_VIEW_CODES"]).write_text("200\n200\n200\n404\n")
+    r = status(fake_gh, root_only_pr(old, new), cwd=repo.work)
+    assert r.returncode == 3
+    assert r.stdout == ""
+
+
+def test_status_fetch_failure_inside_the_carry_exits_3(fake_gh, repo):
+    old, m, new = carry_setup(repo)
+    git(repo.work, "remote", "set-url", "origin", "/nonexistent/repo.git")
+    r = status(fake_gh, root_only_pr(old, new), cwd=repo.work)
+    assert r.returncode == 3
+    assert r.stdout == ""
+
+
+def update_branch_again(repo):
+    """main moves once more and the PR branch merges it: the head a second Update branch makes."""
+    git(repo.work, "checkout", "-q", "main")
+    m2 = commit_file(repo.work, "main2.txt", "main again\n", "main moves again")
+    git(repo.work, "checkout", "-q", "pr")
+    git(repo.work, "merge", "-q", "--no-ff", "-m", "merge main again", "main")
+    head = git(repo.work, "rev-parse", "HEAD")
+    publish(repo, head, m2)
+    return head
+
+
+@pytest.mark.parametrize(
+    "verdict", ["BLOCK (carried forward)", "BLOCK ", "block", "NEEDS-REVIEW", "SHIP-WITH-FIXES"]
+)
+def test_status_stale_carry_forward_whose_own_verdict_fails_at_head_still_fails(
+    fake_gh, repo, verdict
+):
+    # The same comment fails when it names the head; Update branch must not turn it green.
+    old, m, new = carry_setup(repo)
+    head = update_branch_again(repo)
+    pr = carried_pr(old, new, carry_verdict=verdict)
+    state, _, _ = parse(status(fake_gh, pr, head=head, cwd=repo.work))
+    assert state == "failure"
+
+
+@pytest.mark.parametrize("verdict", ["MAYBE", "block", "SHIP (carried forward)"])
+def test_status_stale_root_whose_verdict_fails_at_head_still_fails(fake_gh, repo, verdict):
+    old, m, new = carry_setup(repo)
+    state, _, _ = parse(status(fake_gh, root_only_pr(old, new, verdict=verdict), cwd=repo.work))
+    assert state == "failure"
+
+
+def test_status_stale_carry_forward_at_an_evil_merge_carries_from_the_root_not_from_it(
+    fake_gh, repo
+):
+    # Never chain from an earlier carry: a carry posted at a merge that smuggled a file in must not
+    # let the next Update branch pass on its say-so.
+    old, m, new = carry_setup(repo)
+    (Path(repo.work) / "evil.txt").write_text("evil\n")
+    git(repo.work, "add", "evil.txt")
+    git(repo.work, "commit", "-q", "--amend", "--no-edit")
+    evil = git(repo.work, "rev-parse", "HEAD")
+    head = update_branch_again(repo)
+    state, _, desc = parse(status(fake_gh, carried_pr(old, evil), head=head, cwd=repo.work))
+    assert state == "failure"
+    assert "tree-ok" in desc
+
+
+def test_carry_branch_rewound_past_the_root_fails_lineage_ok(fake_gh, repo):
+    c1, m, new = carry_setup(repo)
+    git(repo.work, "checkout", "-q", "-B", "two", c1)
+    old = commit_file(repo.work, "pr2.txt", "2\n", "second PR commit, the reviewed one")
+    publish(repo, new, m)  # head = merge(c1, main): the branch dropped `old`
+    r = run_carry(fake_gh, repo, old, new)
+    assert r.returncode == 1
+    assert "lineage-ok" not in r.stdout.splitlines()

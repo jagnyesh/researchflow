@@ -6,6 +6,7 @@ The numeric prefix (`0000`–`0026`) reflects **append order** in the original `
 
 ## Recent (chronological — most recent first)
 
+- **0044** — [The attestation status carries a review forward across a clean merge from main (#564)](0044-attestation-status-carries-forward-clean-merges.md) (2026-12-04, accepted)
 - **0043** — [Inclusive age phrasings build inclusive bounds, and negated ages still fail (#431)](0043-formal-inclusive-age-phrasings.md) (2026-11-25, accepted)
 - **0042** — [Predicate survival is checked in the SQL's AST on both paths, and #142 closes on four additions (#142)](0042-predicate-survival-eval-remaining-scope.md) (2026-11-18, accepted)
 - **0041** — [The extraction eval gate replays recorded wire responses in CI (#137)](0041-extraction-eval-gate-replays-recorded-wire-responses.md) (2026-11-18, accepted)
@@ -104,6 +105,7 @@ The numeric prefix (`0000`–`0026`) reflects **append order** in the original `
 
 ### Workflow & process
 
+- [0044 — The attestation status carries a review forward across a clean merge from main](0044-attestation-status-carries-forward-clean-merges.md)
 - [0017 — PR cadence: one cohesive squash PR per sprint](0017-workflow-pr-cadence.md)
 - [0000 — Meta: Recurring workflow pattern (re-examining recommendations when premise may have shifted)](0000-meta-recurring-workflow-pattern.md)
 
