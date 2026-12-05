@@ -86,7 +86,7 @@ Start one session per approved lane, each in its own worktree, with a fresh cont
 - **Desktop app:** use the session tool with a worktree, and pass its `model` and `effort` inputs from Step 3, and its advisor if the tool takes one. If it doesn't, say at the gate that the lane runs without an advisor; never set one with `/advisor`, which saves to user settings and reaches every project. The lane switches to its own `feat|fix/<n>-<slug>` branch from `origin/main` and sets up its own `.venv` (see the brief).
 - **Terminal:** run `scripts/lane.sh open <n> --type <feat|fix> --slug <slug>`, which syncs deps and copies `.env`. Then start `claude --model <id> --effort <level>` in that folder with the brief, adding `--advisor opus` for a Sonnet lane.
 
-Never launch a lane without both settings: it would inherit this session's. Never run a lane as a subagent of this session. Lanes outlive this turn, the user has to be able to talk to them (a High-tier lane grills the user), and each lane spawns its own reviewer.
+Never launch a lane without its model and effort level (and, on a Sonnet lane, its advisor): it would inherit this session's. Never run a lane as a subagent of this session. Lanes outlive this turn, the user has to be able to talk to them (a High-tier lane grills the user), and each lane spawns its own reviewer.
 
 ## 6. Watch merges
 
