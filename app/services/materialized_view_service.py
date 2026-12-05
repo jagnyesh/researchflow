@@ -265,6 +265,8 @@ class MaterializedViewService:
             size_result = await self.db_client.execute_query(size_sql)
             size_bytes = size_result[0]["size_bytes"] if size_result else 0
 
+            await self._record_batch_anchor(view_name, row_count)
+
             # Update metadata
             await self._update_metadata(
                 view_name,
@@ -414,6 +416,32 @@ class MaterializedViewService:
         return summary
 
     # Private helper methods
+
+    async def _record_batch_anchor(self, view_name: str, row_count: int) -> None:
+        """Append a refresh row to sqlonfhir.mv_refresh_metadata (#439).
+
+        That table, not MaterializedViewMetadata.last_refreshed_at, is the source
+        of truth for batch_anchor_ts: HybridRunner.get_batch_anchor_ts_for_views
+        reads it for the "data as of" disclosure and the FORMAL_EXTRACTION
+        citation anchor. last_refreshed_at is only the admin dashboard's
+        staleness clock. refreshed_at takes the table's NOW() default, as in
+        scripts/materialize_views.py (the table's creator and other writer).
+
+        Best-effort like that writer: the refresh has already committed, and
+        the next successful refresh writes a new row.
+        """
+        try:
+            await self.db_client.execute_query(
+                f"INSERT INTO {self.SCHEMA_NAME}.mv_refresh_metadata (view_name, row_count) "
+                "VALUES ($1, $2)",
+                [view_name, row_count],
+            )
+        except Exception as e:
+            log_internal_error(
+                logger,
+                f"Refreshed view '{view_name}' but could not record batch_anchor_ts",
+                e,
+            )
 
     async def _update_metadata(self, view_name: str, updates: Dict[str, Any]):
         """
