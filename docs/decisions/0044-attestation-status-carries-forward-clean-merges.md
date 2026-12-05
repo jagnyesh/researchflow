@@ -31,7 +31,7 @@ The three Step 7.4 checks are mechanical, and `status_decision` already re-runs 
 **Constraints kept.**
 
 - **The workflow never runs PR code.** It checks out `main`'s scripts and runs git plumbing on fetched objects. Its permissions stay `contents: read`, `pull-requests: read` and `statuses: write`.
-- **A bug can't block a PR that passes today.** `enforce_admins` applies the required status to the owner too, so a status that fails everywhere would block every merge, the fix included. The new code adds a `success` path only where the status always failed before. A crash in it posts `error`, which blocks no more than the old `failure`. If `main`'s script breaks, `gh workflow run attestation.yml --ref <fix-branch> -f pr=<n>` sets the status from the fix branch's script.
+- **A bug can't block a PR that passes today.** `enforce_admins` applies the required status to the owner too, so a status that fails everywhere would block every merge, the fix included. The new code adds a `success` path only where the status always failed before. It is stricter in two places that also reach a manual carry-forward naming the head: the new lineage-ok rule fails a head with a non-merge commit after the root that isn't on `main` (even one whose change a later commit reverts), and a gh or fetch failure inside the carry posts `error` where it posted `failure`. No open PR, and none of #545, #550, #551 or #555, changes result. A crash posts `error`, which blocks no more than `failure`. If `main`'s script breaks, `gh workflow run attestation.yml --ref <fix-branch> -f pr=<n>` sets the status from the fix branch's script.
 
 **Considered and rejected.**
 
