@@ -20,6 +20,7 @@ run after `docker-compose up redis-audit db` (or `make docker-up`).
 """
 
 import asyncio
+import os
 import socket
 import uuid
 
@@ -56,7 +57,7 @@ async def test_full_phi_request_traverses_all_controls(monkeypatch):
     # have stale schema from prior sprints.
     monkeypatch.setenv("DATABASE_URL", "sqlite+aiosqlite:///./test.db")
 
-    from datetime import timedelta
+    from datetime import datetime, timedelta
 
     from httpx import ASGITransport, AsyncClient
     from sqlalchemy import func, select, text
@@ -76,6 +77,30 @@ async def test_full_phi_request_traverses_all_controls(monkeypatch):
         async with get_db_session() as session:
             baseline_id = (await session.execute(select(func.max(AuditLog.id)))).scalar() or 0
 
+        # Simulate the previous run's late negative-path events still in the shared
+        # queue (#293): same user, completed with 422, ahead of this run's rows.
+        import json
+
+        import redis.asyncio as aioredis
+
+        stale = {
+            "schema_version": 1,
+            "event_type": "PHI_ACCESS_COMPLETED",
+            "phase": "completed",
+            "user_id": "e2e-baseline-user",
+            "method": "POST",
+            "route_template": "/approvals/scope-change",
+            "status_code": 422,
+            "resource_type": None,
+            "resource_id": None,
+            "timestamp": datetime.utcnow().isoformat(),
+        }
+        audit_redis = aioredis.from_url(os.environ["REDIS_AUDIT_URL"])
+        try:
+            await audit_redis.rpush("audit:queue", json.dumps(stale))
+        finally:
+            await audit_redis.aclose()
+
         transport = ASGITransport(app=app)
         async with AsyncClient(transport=transport, base_url="http://test") as client:
             # ---------- (1)–(6) golden path ---------------------------------
@@ -84,6 +109,9 @@ async def test_full_phi_request_traverses_all_controls(monkeypatch):
             # API walk is a PHI read of it.
             from app.database import ResearchRequest
 
+            # The audit queue is shared and drains late: a previous run's
+            # negative-path (POST, 422) events can land in this window under the
+            # same user_id, so pick this run's rows by their resource_id.
             request_id = f"REQ-E2E-{uuid.uuid4().hex[:8].upper()}"
             async with get_db_session() as session:
                 session.add(
@@ -137,8 +165,9 @@ async def test_full_phi_request_traverses_all_controls(monkeypatch):
                         .scalars()
                         .all()
                     )
-                pre = [r for r in rows if r.event_type == "PHI_ACCESS_REQUESTED"]
-                post = [r for r in rows if r.event_type == "PHI_ACCESS_COMPLETED"]
+                mine = [r for r in rows if r.resource_id == request_id]
+                pre = [r for r in mine if r.event_type == "PHI_ACCESS_REQUESTED"]
+                post = [r for r in mine if r.event_type == "PHI_ACCESS_COMPLETED"]
                 if pre and post:
                     break
                 await asyncio.sleep(0.1)
