@@ -377,6 +377,10 @@ def test_an_excluded_exact_age_removes_only_known_matches():
         "~= 65",
         "! = 65",
         "= -65",
+        "= > 65",
+        "age = >65",
+        "age = < 50",
+        "age = <18 or >65",
         "/ = 65",
         "~ = 65",
         "=\\= 65",
@@ -423,7 +427,6 @@ def test_an_and_form_after_another_connector_keeps_the_boundary_age(details, exp
         ("equal to or less than 50", ("<=", 50)),
         ("> = 65", (">=", 65)),
         ("< = 50", ("<=", 50)),
-        ("= > 65", (">=", 65)),
     ],
 )
 def test_an_equal_to_or_bound_keeps_the_boundary_age(details, expected):

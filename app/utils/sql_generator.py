@@ -591,11 +591,11 @@ class SQLGenerator:
         # Word boundaries keep "senior over 65" strict.
         # "> = 65" and "equal to or greater than 65" too (#554).
         ge_pattern = (
-            r">\s*=|=\s*>|≥|\bat least\b|\bequal\s+to\s+or\s+(?:greater|more|older)\s+than\b"
+            r">\s*=|=>|≥|\bat least\b|\bequal\s+to\s+or\s+(?:greater|more|older)\s+than\b"
             rf"|{SQLGenerator._AGE_GE_AFTER}"
         )
         le_pattern = (
-            r"<\s*=|=\s*<|≤|\bat most\b|\bequal\s+to\s+or\s+(?:less|fewer|younger)\s+than\b"
+            r"<\s*=|=<|≤|\bat most\b|\bequal\s+to\s+or\s+(?:less|fewer|younger)\s+than\b"
             rf"|{SQLGenerator._AGE_LE_AFTER}"
         )
         # Whole words: "recovered" holds "over" and "undergoing" holds "under". Letters bound

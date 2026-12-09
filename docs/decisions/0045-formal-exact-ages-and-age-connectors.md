@@ -27,7 +27,7 @@ related: [0043-formal-inclusive-age-phrasings.md, 0036-formal-criteria-build-or-
 - **`aged N`, `N years old` and a bare `N` still fail.** Nothing in them says exact rather than a cut-off `N+`.
 - **An exact age that also names a bound fails**, the way a strict-plus-inclusive bound fails under ADR 0043. `= 65 or more`, `exactly 65 or older`, `exactly over 65` and `> or = 65` fail. `!= 65` fails as it did before.
 - **`&`, `-and-`, and a `/` between the number and an age word read as `and`, and a number run into `and` or `or` gets its space back.** `65 & over`, `65&over`, `65 & up`, `65-and-over`, `65/over`, `65and over` and `65or older` build `>= 65`. `18 & under` and `18/under` build `<= 18`. `65/over` reads the same whether the slash meant `and` or `or`.
-- **`> = N`, `= > N` and `equal to or greater than N` build `>= N`.** `< = N` and `equal to or less than N` build `<= N`.
+- **`> = N` and `equal to or greater than N` build `>= N`.** `< = N` and `equal to or less than N` build `<= N`. A spaced `= > N` or `= < N` fails: the `=` may be a label before a strict bound (`age = >65`), and reading it as `=>` would add the boundary age.
 - **`65over` and `over65` keep building `> 65`**, as ADR 0043 pins.
 - **An `or` age word right before the number is strict.** ADR 0043 made this rule for the `and` forms, and it now covers the `or` forms too. `seniors or over 65` builds `> 65` and `children or under 18` builds `< 18`. Right after the number, an `or` age word stays inclusive anywhere in the details: `65 or over` and `65 yrs or older` build `>= 65`.
 
@@ -42,5 +42,5 @@ related: [0043-formal-inclusive-age-phrasings.md, 0036-formal-criteria-build-or-
 
 - An exact age is an age criterion, so [ADR 0035](0035-formal-age-cohorts-living-only.md)'s living-only filter applies. An excluded exact age wraps as `(... = :n) IS NOT TRUE`, so a patient with an unknown birth date stays ([ADR 0036](0036-formal-criteria-build-or-fail.md)).
 - An exact age can't be one side of a two-bound age: `= 65 or < 18` fails, as any pair that isn't one lower and one upper bound does.
-- `> or = 65` used to build `> 65` and now fails. It reads as both strict and exact.
+- An `=` left over that is neither an exact age nor part of an inclusive symbol fails the request. `> or = 65`, `! = 65`, `/ = 65`, `= -65` and `age = >65` used to build a bound or fail, and now all fail.
 - None of the 61 distinct `details` values in `tests/eval/fixtures/*.json` parses differently (**measured**), so the eval gate reads them as before.
