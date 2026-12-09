@@ -6,6 +6,7 @@ The numeric prefix (`0000`–`0026`) reflects **append order** in the original `
 
 ## Recent (chronological — most recent first)
 
+- **0045** — [Exact ages build an equality, and connector-joined age words keep their bound (#553, #554)](0045-formal-exact-ages-and-age-connectors.md) (2026-12-09, accepted)
 - **0044** — [The attestation status carries a review forward across a clean merge from main (#564)](0044-attestation-status-carries-forward-clean-merges.md) (2026-12-04, accepted)
 - **0043** — [Inclusive age phrasings build inclusive bounds, and negated ages still fail (#431)](0043-formal-inclusive-age-phrasings.md) (2026-11-25, accepted)
 - **0042** — [Predicate survival is checked in the SQL's AST on both paths, and #142 closes on four additions (#142)](0042-predicate-survival-eval-remaining-scope.md) (2026-11-18, accepted)
@@ -61,6 +62,7 @@ The numeric prefix (`0000`–`0026`) reflects **append order** in the original `
 - [0038 — Extraction writes every CSV or fails; no package lists a file it didn't write](0038-extraction-writes-every-csv-or-fails.md)
 - [0039 — Family history fails, gender takes one value, two-bound ages build both bounds](0039-formal-family-history-gender-two-bound-age.md)
 - [0043 — Inclusive age phrasings build inclusive bounds; negated ages still fail](0043-formal-inclusive-age-phrasings.md)
+- [0045 — Exact ages build an equality; connector-joined age words keep their bound (amends 0043)](0045-formal-exact-ages-and-age-connectors.md)
 - [0028 — Sprint 6.7: Exploratory portal LLM SQL synthesis behind a default-deny validator](0028-sprint-6-7-exploratory-llm-sql-synthesis.md)
 - [0031 — Sprint 6.7 gate: which layer stopped the adversarial cases](0031-sprint-6-7-adversarial-gate-attribution.md) (corrects 0028's attribution)
 

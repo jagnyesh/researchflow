@@ -33,16 +33,17 @@ class SQLGenerator:
     # parser and the two-bound suffix read the same list so they can't drift (ADR 0043).
     # Quantity words and the "and" forms count only right after the age: in "> 18 (one or
     # more encounters)" the "or more" isn't about the age, and "adults and over 65" is > 65.
-    # The "or" age words count anywhere, as #404 shipped them.
+    # The "or" age words count anywhere except right before a number: "seniors or over 65"
+    # is > 65, as "adults and over 65" is (#554).
     _AGE_RIGHT_AFTER = r"(?<=\d)(?:\s*years?(?:\s+of\s+age|\s+old)?)?\s*"
     _AGE_GE_AFTER = (
         rf"{_AGE_RIGHT_AFTER}(?:\+|\bor\s+(?:more|greater|higher)\b"
         r"|\band\s+(?:up\b(?!\s+to\b)|(?:older|over|above)\b))"
-        r"|\bor\s+(?:older|over|above)\b"
+        r"|\bor\s+(?:older|over|above)\b(?!\s*(?:than\s*)?\d)"
     )
     _AGE_LE_AFTER = (
         rf"{_AGE_RIGHT_AFTER}(?:\bor\s+(?:less|fewer|lower)\b|\band\s+(?:younger|under|below)\b)"
-        r"|\bor\s+(?:younger|under|below)\b"
+        r"|\bor\s+(?:younger|under|below)\b(?!\s*(?:than\s*)?\d)"
     )
     # "familial" and "FH" are left out: they also name the patient's own diagnosis,
     # as in familial hypercholesterolemia.
@@ -518,6 +519,7 @@ class SQLGenerator:
         Return shapes:
           - (">", int_age) / ("<", int_age) for strict comparisons
           - (">=", int_age) / ("<=", int_age) for inclusive ones ("65 or older")
+          - ("=", int_age) for an exact age ("= 65", "exactly 65"; #553)
           - ("BETWEEN", (lo, hi)) for inclusive ranges
           - ("AND", ((op, lo), (op, hi))) for a lower and an upper bound (#456)
           - ("OR", ((op, lo), (op, hi))) for below one age or above a higher one
@@ -526,6 +528,10 @@ class SQLGenerator:
         if not details:
             return None, None
         text = details.lower().strip()
+        # "65 & over", "65-and-over", "65/over" and "65and over" are "65 and over" (#554).
+        slash = r"(?<=\d)\s*/\s*(?=(?:older|over|above|up|younger|under|below)\b)"
+        text = re.sub(rf"\s*&\s*|-and-|{slash}", " and ", text)
+        text = re.sub(r"(?<=\d)(?=(?:and|or)\b)", " ", text)
         if SQLGenerator._NEGATION.search(text):
             # "not over 65" used to build > 65.
             return None, None
@@ -583,8 +589,15 @@ class SQLGenerator:
         """Read one comparison and its age from text holding exactly one number."""
         # Inclusive forms first: "65 or over" contains "over" and ">=" contains ">" (#404).
         # Word boundaries keep "senior over 65" strict.
-        ge_pattern = rf">=|=>|≥|\bat least\b|{SQLGenerator._AGE_GE_AFTER}"
-        le_pattern = rf"<=|=<|≤|\bat most\b|{SQLGenerator._AGE_LE_AFTER}"
+        # "> = 65" and "equal to or greater than 65" too (#554).
+        ge_pattern = (
+            r">\s*=|=\s*>|≥|\bat least\b|\bequal\s+to\s+or\s+(?:greater|more|older)\s+than\b"
+            rf"|{SQLGenerator._AGE_GE_AFTER}"
+        )
+        le_pattern = (
+            r"<\s*=|=\s*<|≤|\bat most\b|\bequal\s+to\s+or\s+(?:less|fewer|younger)\s+than\b"
+            rf"|{SQLGenerator._AGE_LE_AFTER}"
+        )
         # Whole words: "recovered" holds "over" and "undergoing" holds "under". Letters bound
         # them, not \b, so "over65" still counts.
         gt_words = r"(?<![a-z])(?:greater than|more than|older than|above|over)(?![a-z])"
@@ -596,6 +609,8 @@ class SQLGenerator:
         rest = re.sub(f"{ge_pattern}|{le_pattern}", " ", text)
         gt = ">" in rest or re.search(gt_words, rest)
         lt = "<" in rest or re.search(lt_words, rest)
+        # "!=" isn't exact: with no "=" read, it fails as before.
+        eq = re.search(r"(?<!!)=|\bexactly\b", rest)
         # An "and over" left in rest missed the age before it; unless an age follows
         # ("adults and over 65"), it meant inclusive and must not build > 65.
         and_form = r"\band\s+(?:older|over|above|younger|under|below)\b(?!\s*(?:than\s*)?\d)"
@@ -604,11 +619,16 @@ class SQLGenerator:
         if (ge or gt) and (le or lt):
             # "under 65 and over": one number, both directions (ADR 0043).
             return None, None
+        if eq and (ge or gt or le or lt):
+            # "= 65 or more": an exact age and a bound for one number (#553).
+            return None, None
         if (ge and gt) or (le and lt):
             # "> 65 or more": strict and inclusive for one bound (ADR 0043).
             return None, None
         op = None
-        if ge:
+        if eq:
+            op = "="
+        elif ge:
             op = ">="
         elif le:
             op = "<="
