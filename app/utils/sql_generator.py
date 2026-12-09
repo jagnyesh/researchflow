@@ -609,8 +609,10 @@ class SQLGenerator:
         rest = re.sub(f"{ge_pattern}|{le_pattern}", " ", text)
         gt = ">" in rest or re.search(gt_words, rest)
         lt = "<" in rest or re.search(lt_words, rest)
-        # Only a bare "=" or "==" is exact: "!=", "=/=", "/=" and "~=" fail as before.
-        eq = re.search(r"(?<![!/~=<>])==?(?![=!/<>~])|\bexactly\b", rest)
+        # Exact only when "=" or "==" is the only symbol left, or "exactly" with none:
+        # "!=", "! = 65", "=/=" and "~=" fail as before.
+        sym = re.sub(r"[\sa-z0-9().:,']", "", rest)
+        eq = sym in ("=", "==") or (sym == "" and re.search(r"\bexactly\b", rest))
         # An "and over" left in rest missed the age before it; unless an age follows
         # ("adults and over 65"), it meant inclusive and must not build > 65.
         and_form = r"\band\s+(?:older|over|above|younger|under|below)\b(?!\s*(?:than\s*)?\d)"
@@ -619,8 +621,9 @@ class SQLGenerator:
         if (ge or gt) and (le or lt):
             # "under 65 and over": one number, both directions (ADR 0043).
             return None, None
-        if eq and (ge or gt or le or lt):
-            # "= 65 or more": an exact age and a bound for one number (#553).
+        if (eq and (ge or gt or le or lt)) or ("=" in sym and not eq):
+            # "= 65 or more" is exact and a bound for one number; "> or = 65" and
+            # "! = 65" hold an "=" that is neither (#553).
             return None, None
         if (ge and gt) or (le and lt):
             # "> 65 or more": strict and inclusive for one bound (ADR 0043).
