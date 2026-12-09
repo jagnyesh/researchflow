@@ -15,6 +15,13 @@ from app.security.auth import create_access_token
 from app.a2a.auth import issue_token, verify_service_token
 
 
+@pytest.fixture(autouse=True)
+def _a2a_clients(monkeypatch):
+    monkeypatch.setenv(
+        "A2A_CLIENTS", "agent-x:x-secret,agent-y:y-secret"
+    )  # pragma: allowlist secret
+
+
 def _make_request(path: str, auth_header: str | None = None):
     request = MagicMock()
     request.url.path = path
@@ -26,7 +33,7 @@ def _make_request(path: str, auth_header: str | None = None):
 
 
 def test_verify_service_token_returns_client_id_for_valid_token():
-    token = issue_token("agent-x", "agent-x")
+    token = issue_token("agent-x", "x-secret")
     assert verify_service_token(token) == "agent-x"
 
 
@@ -60,7 +67,7 @@ def test_resolve_principal_returns_user_principal_for_human_jwt():
 
 
 def test_resolve_principal_returns_service_principal_for_a2a_route():
-    token = issue_token("agent-x", "agent-x")
+    token = issue_token("agent-x", "x-secret")
     request = _make_request("/a2a/dispatch", auth_header=f"Bearer {token}")
     principal = resolve_principal(request)
     assert principal is not None
@@ -69,7 +76,7 @@ def test_resolve_principal_returns_service_principal_for_a2a_route():
 
 
 def test_resolve_principal_returns_service_principal_for_mcp_route():
-    token = issue_token("agent-y", "agent-y")
+    token = issue_token("agent-y", "y-secret")
     request = _make_request("/mcp/context", auth_header=f"Bearer {token}")
     principal = resolve_principal(request)
     assert principal is not None

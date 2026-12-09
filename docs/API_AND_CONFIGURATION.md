@@ -31,7 +31,7 @@ POST   /auth/login                              Return a JWT for an email and pa
 POST   /auth/refresh                            Return a new JWT
 POST   /auth/logout                             Return a success message. The token stays valid until it expires
 GET    /auth/me                                 Return the caller's user record
-POST   /a2a/token                               Return a service token (demo check, issue 233)
+POST   /a2a/token                               Return a service token to a client listed in `A2A_CLIENTS`
 
 # Research requests, read only. A portal starts each request in-process.
 GET    /research/                               List the 50 newest requests that the caller may see
@@ -146,7 +146,8 @@ print(f"Found {results['row_count']} patients")
 | `REDIS_AUDIT_URL` | None | Audit queue. When it is unset, every PHI route returns 503 |
 | `ENVIRONMENT` | `development` | `production` turns on the TLS redirect, HSTS, and the startup checks |
 | `JWT_SECRET_KEY` | A development default | Signs the tokens. Required in production |
-| `A2A_JWT_SECRET` | `devsecret` | Signs the service tokens |
+| `A2A_JWT_SECRET` | `devsecret` | Signs the service tokens. Required in production |
+| `A2A_CLIENTS` | None | `client_id:client_secret` pairs, comma-separated, that may get a service token. When it is unset, `/a2a/token` returns 401 to every caller |
 | `ENCRYPTION_KEY_PRIMARY` | None | Fernet key for the encrypted columns. Required in production. [`HIPAA_POSTURE.md`](HIPAA_POSTURE.md) has the generation and rotation steps |
 | `DEIDENTIFICATION_HMAC_KEY` | None | Key for the pseudonyms in a de-identified extract. At least 32 characters. Extraction refuses to run without it |
 | `DATA_DELIVERY_PATH` | `/data/deliveries` | Where delivered files are stored |

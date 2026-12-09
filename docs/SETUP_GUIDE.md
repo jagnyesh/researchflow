@@ -142,7 +142,8 @@ The LLM client has a fallback dummy mode if no API key is set. It will return mo
 |----------|----------|---------|-------------|
 | `ANTHROPIC_API_KEY` | Yes* | None | Claude API key (sk-ant-...) |
 | `DATABASE_URL` | No | SQLite | Database connection string |
-| `A2A_JWT_SECRET` | No | `devsecret` | JWT signing secret |
+| `A2A_JWT_SECRET` | In production | `devsecret` | Signs the service tokens. Production refuses an unset or default value |
+| `A2A_CLIENTS` | No | None | `client_id:client_secret` pairs, comma-separated, that may get a service token. Empty means none |
 
 *Required for full LLM functionality. System works in limited mode without it.
 

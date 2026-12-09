@@ -44,7 +44,7 @@ async def test_audit_middleware_is_installed_on_app():
 
 
 @pytest.mark.asyncio
-async def test_a2a_token_endpoint_is_reachable_through_middleware(fake_audit_redis):
+async def test_a2a_token_endpoint_is_reachable_through_middleware(fake_audit_redis, monkeypatch):
     """Bootstrap: /a2a/token is the credential-issuance endpoint. Default-deny
     + middleware-side service-token decode would 401 every caller because the
     caller has no token yet — this test guards against that regression.
@@ -52,11 +52,16 @@ async def test_a2a_token_endpoint_is_reachable_through_middleware(fake_audit_red
     from httpx import AsyncClient, ASGITransport
     from app.main import app
 
+    monkeypatch.setenv("A2A_CLIENTS", "agent-x:agent-x-secret")  # pragma: allowlist secret
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        # Valid local-dev creds (issue_token accepts client_id == client_secret)
+        # A client configured in A2A_CLIENTS (#233)
         response = await client.post(
-            "/a2a/token", json={"client_id": "agent-x", "client_secret": "agent-x"}
+            "/a2a/token",
+            json={
+                "client_id": "agent-x",
+                "client_secret": "agent-x-secret",
+            },  # pragma: allowlist secret
         )
     assert response.status_code == 200, f"got {response.status_code}: {response.text}"
     assert "access_token" in response.json()
