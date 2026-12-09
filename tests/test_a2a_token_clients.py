@@ -71,11 +71,15 @@ def test_no_configured_clients_means_no_tokens(monkeypatch):
     assert a2a_auth.issue_token("agent-x", "agent-x") is None
 
 
-def test_a_token_with_an_empty_sub_is_not_a_principal(monkeypatch):
+@pytest.mark.parametrize(
+    "claims", [{"sub": ""}, {"sub": "  "}, {}, {"sub": "agent-x", "exp": None}]
+)
+def test_a_token_without_a_usable_sub_or_exp_is_not_a_principal(monkeypatch, claims):
     monkeypatch.delenv("ENVIRONMENT", raising=False)
-    token = jwt.encode(
-        {"sub": "", "exp": 9999999999}, a2a_auth.get_a2a_jwt_secret(), algorithm="HS256"
-    )
+    claims = {"exp": 9999999999, **claims}
+    if claims["exp"] is None:
+        del claims["exp"]
+    token = jwt.encode(claims, a2a_auth.get_a2a_jwt_secret(), algorithm="HS256")
     assert a2a_auth.verify_service_token(token) is None
 
 
@@ -100,3 +104,20 @@ def test_production_accepts_a_real_secret(monkeypatch):
     monkeypatch.setenv("A2A_JWT_SECRET", "a-real-secret-value")  # pragma: allowlist secret
     token = a2a_auth.issue_token("agent-x", "s3cret-x")
     assert a2a_auth.verify_service_token(token) == "agent-x"
+
+
+@pytest.mark.asyncio
+async def test_production_startup_refuses_an_unset_secret(monkeypatch):
+    from app import main
+
+    async def no_db():
+        return None
+
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.delenv("A2A_JWT_SECRET", raising=False)
+    monkeypatch.setattr(main, "init_db", no_db)
+    monkeypatch.setattr(main, "assert_encryption_key_present_if_production", lambda: None)
+    monkeypatch.setattr(main, "get_jwt_secret_key", lambda: "a-real-jwt-secret")
+    with pytest.raises(RuntimeError, match="A2A_JWT_SECRET"):
+        async with main.lifespan(main.app):
+            pass

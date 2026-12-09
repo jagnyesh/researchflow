@@ -21,7 +21,10 @@ def get_a2a_jwt_secret() -> str:
 
 
 def _clients() -> dict[str, str]:
-    """Configured service clients from A2A_CLIENTS: comma-separated `client_id:client_secret`."""
+    """Configured service clients from A2A_CLIENTS: comma-separated `client_id:client_secret`.
+
+    A secret may contain `:`. If an id is listed twice, the last entry wins.
+    """
     pairs = (p.split(":", 1) for p in os.getenv("A2A_CLIENTS", "").split(",") if ":" in p)
     return {cid.strip(): secret.strip() for cid, secret in pairs if cid.strip() and secret.strip()}
 
@@ -46,7 +49,8 @@ def verify_service_token(token: str) -> Optional[str]:
     if not token:
         return None
     try:
-        payload = jwt.decode(token, secret, algorithms=["HS256"])
+        payload = jwt.decode(token, secret, algorithms=["HS256"], options={"require_exp": True})
     except JWTError:
         return None
-    return payload.get("sub") or None
+    sub = payload.get("sub")
+    return sub if isinstance(sub, str) and sub.strip() else None
