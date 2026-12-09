@@ -609,8 +609,8 @@ class SQLGenerator:
         rest = re.sub(f"{ge_pattern}|{le_pattern}", " ", text)
         gt = ">" in rest or re.search(gt_words, rest)
         lt = "<" in rest or re.search(lt_words, rest)
-        # "!=" isn't exact: with no "=" read, it fails as before.
-        eq = re.search(r"(?<!!)=|\bexactly\b", rest)
+        # Only a bare "=" or "==" is exact: "!=", "=/=", "/=" and "~=" fail as before.
+        eq = re.search(r"(?<![!/~=<>])==?(?![=!/<>~])|\bexactly\b", rest)
         # An "and over" left in rest missed the age before it; unless an age follows
         # ("adults and over 65"), it meant inclusive and must not build > 65.
         and_form = r"\band\s+(?:older|over|above|younger|under|below)\b(?!\s*(?:than\s*)?\d)"
