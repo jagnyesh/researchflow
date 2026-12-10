@@ -8,6 +8,9 @@ server's (uvicorn) error log, which this in-process harness doesn't run, so
 these tests pin the status, the audit event and the response body.
 """
 
+import base64
+import hashlib
+import hmac
 import json
 
 import fakeredis.aioredis
@@ -17,7 +20,7 @@ from httpx import ASGITransport, AsyncClient
 from app.database import init_db
 from app.main import app
 from app.security import audit_middleware as am
-from app.security.auth import create_access_token
+from app.security.auth import create_access_token, get_jwt_secret_key
 from app.security.rate_limit import limiter
 
 NEEDLE = 918273645  # the malformed claim value; must never reach the response
@@ -94,3 +97,29 @@ async def test_a_well_formed_token_still_refreshes(client_and_queue):
     )
 
     assert response.status_code == 200
+
+
+def _signed(claims):
+    """An HS256 token signed with the app's key, built with the standard library.
+
+    Independent of the JWT library under test, so it can carry claims that
+    create_access_token never writes, such as a null exp.
+    """
+    b64 = lambda raw: base64.urlsafe_b64encode(raw).rstrip(b"=")  # noqa: E731
+    head = b64(json.dumps({"alg": "HS256", "typ": "JWT"}).encode())
+    body = b64(json.dumps(claims).encode())
+    sig = hmac.new(get_jwt_secret_key().encode(), head + b"." + body, hashlib.sha256).digest()
+    return (head + b"." + body + b"." + b64(sig)).decode()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("claim", ["exp", "nbf", "iat"])
+async def test_a_null_time_claim_is_an_audited_401(client_and_queue, claim):
+    """#569: python-jose raised TypeError on a null exp, nbf or iat, which escaped as a 500."""
+    client, queue = client_and_queue
+    token = _signed({"sub": "researcher@example.test", "user_id": "u-1", claim: None})
+
+    response = await client.get("/research/", headers={"Authorization": f"Bearer {token}"})
+
+    assert response.status_code == 401
+    assert [e["event_type"] for e in await _events(queue)] == ["UNAUTH_PHI_ATTEMPT"]

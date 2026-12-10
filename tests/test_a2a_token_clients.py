@@ -7,7 +7,7 @@ checked on every sign and verify so every entry point is gated.
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from jose import jwt
+import jwt
 
 from app.a2a import auth as a2a_auth
 
