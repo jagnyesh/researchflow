@@ -33,8 +33,8 @@ class SQLGenerator:
     # parser and the two-bound suffix read the same list so they can't drift (ADR 0043).
     # Quantity words and the "and" forms count only right after the age: in "> 18 (one or
     # more encounters)" the "or more" isn't about the age, and "adults and over 65" is > 65.
-    # The "or" age words count anywhere except right before a number: "seniors or over 65"
-    # is > 65, as "adults and over 65" is (#554).
+    # The "or" age words count anywhere except right before a number, where "seniors or
+    # over 65" fails (#554).
     _AGE_RIGHT_AFTER = r"(?<=\d)(?:\s*years?(?:\s+of\s+age|\s+old)?)?\s*"
     _AGE_GE_AFTER = (
         rf"{_AGE_RIGHT_AFTER}(?:\+|\bor\s+(?:more|greater|higher)\b"
@@ -590,7 +590,7 @@ class SQLGenerator:
         # Inclusive forms first: "65 or over" contains "over" and ">=" contains ">" (#404).
         # Word boundaries keep "senior over 65" strict.
         # "> = 65", "equal to or greater than 65" and "at or above 65" too (#554).
-        at_or = r"\b(?:at|equal(?:\s+to)?)\s+or\s+"
+        at_or = r"\b(?:at|equals?(?:\s+to)?)\s+or\s+"
         ge_pattern = (
             rf">\s*=|=>|≥|\bat least\b|{at_or}(?:greater|more|higher|older|over|above)"
             rf"(?:\s+than)?\b|{SQLGenerator._AGE_GE_AFTER}"
@@ -620,7 +620,11 @@ class SQLGenerator:
         # An "and over" left in rest missed the age before it; unless an age follows
         # ("adults and over 65"), it meant inclusive and must not build > 65.
         and_form = r"\band\s+(?:older|over|above|younger|under|below)\b(?!\s*(?:than\s*)?\d)"
-        if re.search(and_form, rest):
+        # An "or" age word right before the age ("seniors or over 65") has no safe reading:
+        # "on or above 65" is inclusive, "seniors or over 65" strict. "at or" and "equal to
+        # or" were read as inclusive above; every other one fails (#554).
+        or_form = r"\bor\s+(?:older|over|above|younger|under|below)\b(?=\s*(?:than\s*)?\d)"
+        if re.search(and_form, rest) or re.search(or_form, rest):
             return None, None
         if (ge or gt) and (le or lt):
             # "under 65 and over": one number, both directions (ADR 0043).

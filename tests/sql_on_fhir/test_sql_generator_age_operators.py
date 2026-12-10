@@ -447,21 +447,37 @@ def test_an_equal_to_or_bound_keeps_the_boundary_age(details, expected):
     assert (op, value) == expected
 
 
-# An "or" age word right before the number is strict, as an "and" form there is (ADR 0043):
-# "seniors or over 65" is > 65. Right after the number it stays inclusive.
+# An "or" age word right before the age has no safe reading: "seniors or over 65" means
+# > 65, but "on or above 65" means >= 65. Only "at or" and "equal(s) (to) or" build (#554).
+@pytest.mark.parametrize("side", ["inclusion", "exclusion"])
+@pytest.mark.parametrize(
+    "details",
+    [
+        "seniors or over 65",
+        "adults or older than 65",
+        "children or under 18",
+        "kids or younger than 18",
+        "on or above 65",
+        "same age or older than 65",
+        "reaching or over 65",
+    ],
+)
+def test_an_or_age_word_before_the_age_fails_the_request(side, details):
+    with pytest.raises(ValueError, match="A demographic concept produced no SQL condition"):
+        _generate_with_age(side, details)
+
+
 @pytest.mark.parametrize(
     "details,expected",
     [
-        ("seniors or over 65", (">", 65)),
-        ("adults or older than 65", (">", 65)),
-        ("children or under 18", ("<", 18)),
-        ("kids or younger than 18", ("<", 18)),
         ("65 or over", (">=", 65)),
         ("65 yrs or older", (">=", 65)),
         ("18 or under", ("<=", 18)),
+        ("equals or above 65", (">=", 65)),
+        ("equals or greater than 65", (">=", 65)),
     ],
 )
-def test_an_or_age_word_before_the_age_stays_strict(details, expected):
+def test_an_or_age_word_after_the_age_stays_inclusive(details, expected):
     op, value, _ = _age_predicate(details)
 
     assert (op, value) == expected
