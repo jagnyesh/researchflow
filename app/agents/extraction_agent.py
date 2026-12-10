@@ -114,6 +114,21 @@ def canonical_data_element(name: str) -> Optional[str]:
     return _DATA_ELEMENT_ALIASES.get(key)
 
 
+# 255 bytes: the file-name limit on ext4, and within the limits of APFS and NTFS.
+_NAME_MAX = 255
+
+
+def _can_be_file_name(name) -> bool:
+    """True when `<name>.csv` can be a file in the delivery directory."""
+    if not isinstance(name, str) or any(c in name for c in ("/", "\\", "\x00")):
+        return False
+    try:
+        os.fsencode(f"{name}.csv")  # the encoding the write uses
+        return len(f"{name}.csv".encode("utf-8")) <= _NAME_MAX
+    except UnicodeEncodeError:  # a lone surrogate, or a character the locale lacks
+        return False
+
+
 def _check_file_names(data_elements) -> None:
     """Raise unless every data element name can be a CSV file name (ADR 0038).
 
@@ -121,7 +136,7 @@ def _check_file_names(data_elements) -> None:
     error gives the element's position, never its name.
     """
     for position, name in enumerate(data_elements, start=1):
-        if not isinstance(name, str) or any(c in name for c in ("/", "\\", "\x00")):
+        if not _can_be_file_name(name):
             message = f"Data element at position {position} has a name that can't be a file name"
             # The workflow's PHI-safe failure log drops exception text; say it here.
             logger.error(message)

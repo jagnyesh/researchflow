@@ -43,7 +43,7 @@ GET    /research/{request_id}/download/{filename}   Download one file
 # Approvals
 GET    /approvals/pending                       List pending approvals, with an optional approval_type filter
 GET    /approvals/{approval_id}                 Return one approval
-POST   /approvals/{approval_id}/respond         Approve, reject, or modify
+POST   /approvals/{approval_id}/respond         Approve, reject, or modify (admin or data_steward)
 GET    /approvals/request/{request_id}          List a request's approvals
 POST   /approvals/scope-change                  Request a scope change
 POST   /approvals/check-timeouts                Mark timed-out approvals and create escalations
@@ -104,13 +104,12 @@ requests.post(
     headers=headers,
     json={
         "decision": "approve",
-        "reviewer": "informatician@hospital.org",
         "notes": "SQL validated against schema",
     },
 )
 ```
 
-`decision` is `approve`, `reject`, or `modify`.
+`decision` is `approve`, `reject`, or `modify`. Only an `admin` or `data_steward` token may decide, and the approval records the token's email as the reviewer ([#248](https://github.com/jagnyesh/researchflow/issues/248)).
 
 ### Run a ViewDefinition
 
