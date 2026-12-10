@@ -58,15 +58,22 @@ read_attestations() {
 # Succeeds only when all three print, then adds a "main=<sha> tree=<sha>" line. $1 is the root: the Reviewed-Commit of the newest owner
 # attestation that is not itself a carry-forward.
 carry_checks() {
-  local old=$1 new main mb t ok=0
+  local old=$1 new main mb t nm ok=0
   [[ $old =~ ^[0-9a-f]{40}$ ]] || { echo "BAD-ROOT"; return 1; }
-  new=$(gh_retry pr view "$pr" --json headRefOid -q .headRefOid)
-  git fetch -q origin main "pull/$pr/head"
+  # Exit 3 when gh or the fetch fails: the checks couldn't run, which isn't a failed check.
+  new=$(gh_retry pr view "$pr" --json headRefOid -q .headRefOid) || return 3
+  git fetch -q origin main "pull/$pr/head" || return 3
   main=$(git rev-parse --verify -q "$new^2") || { echo NOT-A-MERGE; return 1; }
   # What was merged is main.
   if git merge-base --is-ancestor "$main" origin/main; then echo main-ok; ok=$((ok + 1)); fi
-  # No rewrite since the review.
-  if git merge-base --is-ancestor "$old" "$new"; then echo lineage-ok; ok=$((ok + 1)); fi
+  # No rewrite since the review, and every commit since that isn't on main is a merge. A rebase
+  # merge replays non-merge commits, so one hidden behind a merge (or an octopus parent) would land
+  # unreviewed even though the head's tree matches.
+  if git merge-base --is-ancestor "$old" "$new" \
+    && nm=$(git rev-list --no-merges "$new" ^"$old" ^"$main") && [ -z "$nm" ]; then
+    echo lineage-ok
+    ok=$((ok + 1))
+  fi
   # No file changed on both sides since they diverged (so git never merged file contents and no
   # merge driver, .gitattributes or rename-following shaped the result), and the new head's tree is
   # exactly what git produces by merging the reviewed commit with that main commit.
@@ -111,7 +118,7 @@ format_problem() {
 
 # The decision the required status makes: Step 8's attestation conditions, minus CI and merge class.
 status_decision() {
-  local head out edited newest root verdict carried s state root_commit root_verdict problem missing=""
+  local head out edited newest root verdict carried s state root_commit root_verdict problem
   # bash clears errexit inside $(...), so a gh failure must return explicitly, not fall through to a verdict.
   head=$(gh_retry pr view "$pr" --json headRefOid -q .headRefOid) || return 3
   [ -n "$head" ] || return 3
@@ -135,8 +142,28 @@ status_decision() {
   verdict=$(sed -E 's/^NEWEST [^ ]+ [^ ]+ verdict=(.*) carried-from=[^ ]*$/\1/' <<<"$newest")
   carried=$(sed -E 's/^.* carried-from=([^ ]*)$/\1/' <<<"$newest")
 
+  root=$(grep -m1 '^ROOT ' <<<"$out" || true)
+  root_commit=$(awk '{print $2}' <<<"$root")
+  root_verdict=$(sed -E 's/^ROOT [^ ]+ verdict=(.*)$/\1/' <<<"$root")
+
   if [ "$state" != head ]; then
-    emit failure "Newest attestation covers ${s:0:7}, the PR head is ${head:0:7}. Post a new one."
+    # The newest attestation's own verdict must be one that passes when it names the head, so an
+    # allowlist, never a denylist: a carry-shaped BLOCK or a typo must not turn green on Update branch.
+    case "$carried:$verdict" in
+      none:SHIP | none:SHIP-WITH-FIXES) ;;
+      none:*)
+        emit failure "Newest attestation's verdict is ${verdict}, not SHIP or SHIP-WITH-FIXES."
+        return
+        ;;
+      *:"SHIP (carried forward)" | *:SHIP) ;;
+      *)
+        emit failure "Carry-forward's own verdict is ${verdict}, not SHIP (carried forward)."
+        return
+        ;;
+    esac
+    # Update branch moved the head: carry the root across it when the 7.4 checks pass (ADR 0044).
+    carry_root "Newest attestation covers ${s:0:7}, head is ${head:0:7}" \
+      "Head ${head:0:7} carries root ${root_commit:0:7} ($root_verdict) across a clean merge from main."
     return
   fi
 
@@ -162,24 +189,33 @@ status_decision() {
     emit failure "Carry-forward's own verdict isn't SHIP (carried forward)."
     return
   fi
-  root=$(grep -m1 '^ROOT ' <<<"$out" || true)
-  root_commit=$(awk '{print $2}' <<<"$root")
-  root_verdict=$(sed -E 's/^ROOT [^ ]+ verdict=(.*)$/\1/' <<<"$root")
-  if [ "$root_verdict" != SHIP ]; then
-    emit failure "Carry-forward's root attestation isn't verdict SHIP, so it can't be carried."
-    return
-  fi
   if [ "$carried" != "$root_commit" ]; then
     emit failure "Carry-forward's Carried-From (${carried:0:7}) isn't the root attestation's commit (${root_commit:0:7})."
     return
   fi
-  local checks
-  checks=$(carry_checks "$root_commit" 2>/dev/null || true)
+  carry_root "Carry-forward on head ${head:0:7}" \
+    "Carried-forward attestation covers head ${head:0:7}; Step 7.4 checks pass on ${carried:0:7}."
+}
+
+# The 7.4 carry from the root: success only when the root's verdict is SHIP or SHIP-WITH-FIXES, all
+# three checks pass on the head, and the root passes the format rules. $1 starts each failure's
+# description; $2 is the success description. Uses status_decision's locals.
+carry_root() {
+  local checks want missing="" problem rc=0
+  case "$root_verdict" in
+    SHIP | SHIP-WITH-FIXES) ;;
+    *)
+      emit failure "$1; its root attestation isn't SHIP or SHIP-WITH-FIXES, so it can't be carried."
+      return
+      ;;
+  esac
+  checks=$(carry_checks "$root_commit") || rc=$?
+  [ "$rc" -ne 3 ] || return 3
   for want in main-ok lineage-ok tree-ok; do
     grep -qx "$want" <<<"$checks" || missing="$missing $want"
   done
   if [ -n "$missing" ]; then
-    emit failure "Carry-forward fails the Step 7.4 checks; missing:$missing. Needs a fresh review."
+    emit failure "$1; the carry from root ${root_commit:0:7} misses:$missing. Needs a fresh review."
     return
   fi
   problem=$(format_problem "$root_commit") || return 3
@@ -187,7 +223,7 @@ status_decision() {
     emit failure "$problem"
     return
   fi
-  emit success "Carried-forward attestation covers head ${head:0:7}; Step 7.4 checks pass on ${carried:0:7}."
+  emit success "$2"
 }
 
 # Sets the `attestation` commit status. Fail closed: a reader crash posts `error`, and a POST that
@@ -219,10 +255,12 @@ case "$cmd" in
     ;;
   status)
     before=$(gh_retry pr view "$pr" --json headRefOid -q .headRefOid)
-    result=$(status_decision)
+    result=$(status_decision) && rc=0 || rc=$?
     after=$(gh_retry pr view "$pr" --json headRefOid -q .headRefOid)
-    # A push during the check means the result may describe the old head; the push's own run decides.
+    # A push during the check means the result may describe the old head (or the carry fetched a newer
+    # one); the push's own run decides.
     [ "$before" = "$after" ] || { echo "head moved during the check ($before -> $after)" >&2; exit 3; }
+    [ "$rc" -eq 0 ] || exit "$rc"
     printf '%s\n' "$result"
     ;;
   *) usage ;;

@@ -445,6 +445,13 @@ class HybridRunner:
         Sprint 6.5b (#71) will pass multiple view names when wiring
         feasibility_service's multi-view JOIN queries.
 
+        mv_refresh_metadata is the one source of truth for batch_anchor_ts.
+        Every refresh path appends to it: scripts/materialize_views.py and
+        MaterializedViewService.refresh_view (the admin API and
+        scripts/refresh_materialized_views.py go through the service, #439).
+        MaterializedViewMetadata.last_refreshed_at is the dashboard's staleness
+        clock, not an anchor.
+
         Returns None when view_names is empty OR when none of the named
         views have any rows in mv_refresh_metadata (i.e., they've never
         been refreshed since Phase 1 introduced the metadata table).

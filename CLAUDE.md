@@ -33,6 +33,24 @@ information. When new information reveals a pre-commit's premise was broken,
 deliberate override is appropriate when documented. Precedent: Sprint 6.2
 Phase 1.5 Q1 refinement; Sprint 6.3 verdict revision GO sqlonfhir.
 
+**Label claims (added 2026-11-24).** In reports, PR bodies and review verdicts, label each
+claim **measured** (you ran it and saw the output), **inferred** (it follows from
+what you read) or **guess**. Readers take an unlabeled claim as measured, so label
+anything you did not run yourself. Labels go on the evidence, never on an
+attestation's `- Verdict:` or `- Reviewed-Commit:` lines, which validate-and-ship
+parses exactly.
+
+**Explain the number (added 2026-11-24).** For any measured number (speedup, token
+count, eval score, cost), before trusting, reporting or acting on it, name what
+limits it and rule out that it measured something other than the intended work.
+Precedent: the Sprint 8.4 aggregator double-charged because `input_tokens`
+already includes `cache_read` (ADR 0000 case 8).
+
+**Subtract first (added 2026-11-24).** For any change, remove dead code and unused
+paths first, take the smallest change that does the job, and prefer deletion to a
+new abstraction. The ponytail skill (`.claude/skills/ponytail/SKILL.md`) holds the
+detailed rules for code.
+
 Full context with 10 documented cases: see [ADR 0000](docs/decisions/0000-meta-recurring-workflow-pattern.md)
 "Recurring workflow pattern" in the ADR log.
 
@@ -63,7 +81,7 @@ Full method: `docs/DAILY_DEV_WORKFLOW.md` (read on demand). These are the rules 
 
 **Guardrail (§3, §10).** The metric is *verified merges per week* (evidence section + green CI + fresh-context review), not raw merges. There is no lane cap (removed 2026-11-16). Three rules in `docs/DAILY_DEV_WORKFLOW.md` §3 still stop a launch; §10's dials (waiting PRs, High-tier lanes, plan limits, issue flow) are read at the `/plan-lanes` gate, and the owner decides from them. `scripts/dials.sh` computes the measurable cycle-time sub-intervals (open→green pipeline health, green→merge) per merge day; green→merge restarts on every push, so under strict protection it no longer measures how long a PR waited on you — `docs/DAILY_DEV_WORKFLOW.md` §3 has that measure.
 
-**Merge actor (§1, §5; added 2026-07-19).** On green CI the pipeline reports and waits — a human merges every behavior-touching PR. Standing-rule exception: docs-only PRs (`docs:` prefix AND only `docs/**` or root-level `*.md` paths — a `.md` under `app/` or `tests/` is behavior-touching) and harness-internal PRs (only `.claude/**`, `scripts/lane.sh`, `scripts/dials.sh`, `docs/DAILY_DEV_WORKFLOW.md`, `CLAUDE.md`) may self-merge, with the squash commit carrying a visible `Merged-By: pipeline (standing-rule: <class>)` trailer. Self-amendment carve-out: a PR changing the merge policy itself (the validate-and-ship skill, this rule, the workflow doc's merge sections) is always human-merge. Either class merges only against a current SHA-bound attestation: a PR comment recording the review verdict and the exact reviewed commit SHA, equal to `headRefOid` at merge time and enforced with `gh pr merge --match-head-commit`. Only the repo owner's unedited comment counts as that attestation; read it with validate-and-ship Step 7.5, which refuses another account's or an edited one. A post-attestation push voids the attestation — fresh review + fresh comment, never a silent merge — except a merge from a commit on `origin/main` whose resulting tree exactly equals `git merge-tree` of the last real (SHIP) review's commit and that main commit (no file changed on both sides), which carries the attestation forward in a new comment that is re-checked before merge (validate-and-ship Steps 7.4 and 8; added 2026-11-07, #361). The attestation is also a commit status named `attestation`, set on each PR's head by `.github/workflows/attestation.yml`. Once it is a required check on `main`, GitHub refuses any merge without a current attestation, and, once the owner allows auto-merge, standing-rule PRs merge through `gh pr merge --auto` (validate-and-ship Steps 7.6 and 8; added 2026-11-13, #466). Precedent: the 2026-07-19 last-10-PR audit found 0/10 PRs carried an independent review artifact and the merge actor was undefined (#128).
+**Merge actor (§1, §5; added 2026-07-19).** On green CI the pipeline reports and waits — a human merges every behavior-touching PR. Standing-rule exception: docs-only PRs (`docs:` prefix AND only `docs/**` or root-level `*.md` paths — a `.md` under `app/` or `tests/` is behavior-touching) and harness-internal PRs (only `.claude/**`, `scripts/lane.sh`, `scripts/dials.sh`, `docs/DAILY_DEV_WORKFLOW.md`, `CLAUDE.md`) may self-merge, with the squash commit carrying a visible `Merged-By: pipeline (standing-rule: <class>)` trailer. Self-amendment carve-out: a PR changing the merge policy itself (the validate-and-ship skill, this rule, the workflow doc's merge sections) is always human-merge. Either class merges only against a current SHA-bound attestation: a PR comment recording the review verdict and the exact reviewed commit SHA, equal to `headRefOid` at merge time and enforced with `gh pr merge --match-head-commit`. Only the repo owner's unedited comment counts as that attestation; read it with validate-and-ship Step 7.5, which refuses another account's or an edited one. A post-attestation push voids the attestation — fresh review + fresh comment, never a silent merge — except a merge from a commit on `origin/main` whose resulting tree exactly equals `git merge-tree` of the last real (SHIP or SHIP-WITH-FIXES) review's commit and that main commit (no file changed on both sides). The attestation workflow re-runs those checks on each new head and carries the attestation forward itself, with no new comment: the owner's unedited comment is still the only record of a review, and the workflow only extends it across such a merge (validate-and-ship Steps 7.4 and 8; added 2026-11-07, #361; automated 2026-12-04, #564). The attestation is also a commit status named `attestation`, set on each PR's head by `.github/workflows/attestation.yml`. Once it is a required check on `main`, GitHub refuses any merge without a current attestation, and, once the owner allows auto-merge, standing-rule PRs merge through `gh pr merge --auto` (validate-and-ship Steps 7.6 and 8; added 2026-11-13, #466). Precedent: the 2026-07-19 last-10-PR audit found 0/10 PRs carried an independent review artifact and the merge actor was undefined (#128).
 
 ## Skill routing
 
