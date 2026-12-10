@@ -66,7 +66,7 @@ Two more approval types exist outside the graph.
 - `scope_change`. `POST /approvals/scope-change` creates the row with an impact analysis. The facade records the decision, and no node consumes it.
 - `extraction`. The timeout table, the bridge mapping, and a dashboard filter name it. No code creates an approval of this type.
 
-A reviewer decides in the admin dashboard or through `POST /approvals/{approval_id}/respond`. Both call `LangGraphRequestFacade.process_approval_response`.
+A reviewer decides in the admin dashboard or through `POST /approvals/{approval_id}/respond`. Both call `LangGraphRequestFacade.process_approval_response`. The route accepts only an `admin` or `data_steward` token and records that user's email as the reviewer ([#248](https://github.com/jagnyesh/researchflow/issues/248)).
 
 - The facade refuses a decision unless the approval is pending and the graph is paused at that approval's gate.
 - `FullWorkflow.apply_approval_decision` writes the decision into the paused gate and re-runs the gate's router. The graph then resumes.

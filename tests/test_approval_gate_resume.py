@@ -26,6 +26,7 @@ from app.database import get_db_session, init_db
 from app.database.models import Approval, ResearchRequest
 from app.langchain_orchestrator.langgraph_workflow import FullWorkflow
 from app.langchain_orchestrator.request_facade import ApprovalRefused, LangGraphRequestFacade
+from app.security.auth import create_access_token
 from app.services.approval_service import ApprovalService
 
 pytestmark = [pytest.mark.workflow, pytest.mark.approval]
@@ -552,12 +553,14 @@ async def test_the_api_reports_a_refused_decision(facade, saver, ran, monkeypatc
     api = FastAPI()
     api.include_router(approvals_api.router)
     monkeypatch.setattr(approvals_api, "orchestrator", facade)
-    body = {"decision": "approve", "reviewer": REVIEWER}
+    body = {"decision": "approve"}
+    token = create_access_token({"sub": REVIEWER, "user_id": "USR-admin", "role": "admin"})
+    headers = {"Authorization": f"Bearer {token}"}
 
     transport = httpx.ASGITransport(app=api)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        first = await client.post(f"/approvals/{pending.id}/respond", json=body)
-        repeat = await client.post(f"/approvals/{pending.id}/respond", json=body)
+        first = await client.post(f"/approvals/{pending.id}/respond", json=body, headers=headers)
+        repeat = await client.post(f"/approvals/{pending.id}/respond", json=body, headers=headers)
 
     assert first.status_code == 200, first.text
     assert repeat.status_code == 400, repeat.text

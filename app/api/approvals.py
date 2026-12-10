@@ -18,7 +18,7 @@ from ..services.approval_service import ApprovalService
 from ..services.scope_change import analyze_scope_change_impact
 from ..langchain_orchestrator.request_facade import LangGraphRequestFacade
 from ..schemas.approvals import ApprovalResponse, ScopeChangeRequest
-from ..security.dependencies import User, get_current_active_user
+from ..security.dependencies import User, get_current_active_user, require_any_role
 from .research import ALL_REQUESTS_ROLES, _visible_requests
 
 logger = logging.getLogger(__name__)
@@ -139,8 +139,16 @@ async def get_approval(approval_id: int, user: User = Depends(get_current_active
         raise internal_error(logger, f"Error retrieving approval {approval_id}", e)
 
 
+# #248: who may decide an approval gate (owner's call, 2026-12-09: every gate type).
+DECIDE_ROLES = sorted(ALL_REQUESTS_ROLES)
+
+
 @router.post("/{approval_id}/respond")
-async def respond_to_approval(approval_id: int, response: ApprovalResponse):
+async def respond_to_approval(
+    approval_id: int,
+    response: ApprovalResponse,
+    user: User = Depends(require_any_role(*DECIDE_ROLES)),
+):
     """
     Respond to a pending approval
 
@@ -151,12 +159,13 @@ async def respond_to_approval(approval_id: int, response: ApprovalResponse):
     Returns:
         Success message and next workflow state
     """
+    reviewer = user.email  # never the request body (#248)
     try:
         # If orchestrator is available, use full workflow integration
         if orchestrator:
             await orchestrator.process_approval_response(
                 approval_id=approval_id,
-                reviewer=response.reviewer,
+                reviewer=reviewer,
                 decision=response.decision,
                 notes=response.notes,
                 modifications=response.modifications,
@@ -169,27 +178,27 @@ async def respond_to_approval(approval_id: int, response: ApprovalResponse):
 
                 if response.decision == "approve":
                     await approval_service.approve(
-                        approval_id, response.reviewer, response.notes, response.modifications
+                        approval_id, reviewer, response.notes, response.modifications
                     )
                 elif response.decision == "reject":
                     await approval_service.reject(
-                        approval_id, response.reviewer, response.notes or "Rejected"
+                        approval_id, reviewer, response.notes or "Rejected"
                     )
                 elif response.decision == "modify":
                     await approval_service.modify(
-                        approval_id, response.reviewer, response.modifications, response.notes
+                        approval_id, reviewer, response.modifications, response.notes
                     )
                 else:
                     raise ValueError(f"Invalid decision: {response.decision}")
 
                 logger.info(
-                    f"Approval {approval_id} {response.decision}d by {response.reviewer} "
+                    f"Approval {approval_id} {response.decision}d by {reviewer} "
                     "(without workflow continuation - orchestrator not available)"
                 )
 
         return {
             "success": True,
-            "message": f"Approval {approval_id} {response.decision}d by {response.reviewer}",
+            "message": f"Approval {approval_id} {response.decision}d by {reviewer}",
             "approval_id": approval_id,
             "decision": response.decision,
         }
