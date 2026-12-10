@@ -484,3 +484,39 @@ def test_an_or_age_word_after_the_age_stays_inclusive(details, expected):
     op, value, _ = _age_predicate(details)
 
     assert (op, value) == expected
+
+
+# The "or" inside "at or above 65" isn't the join between two bounds. It was read as one,
+# so "under 18 or at or above 65" failed and "under 18, at or above 65" built > 65 (#571).
+@pytest.mark.parametrize(
+    "details,join,first,second",
+    [
+        ("under 18 or at or above 65", "OR", ("<", 18), (">=", 65)),
+        ("18 or younger or at or above 65", "OR", ("<=", 18), (">=", 65)),
+        ("at or below 17 or over 65", "OR", ("<=", 17), (">", 65)),
+        ("at or above 18 and under 65", "AND", (">=", 18), ("<", 65)),
+        ("equal to or greater than 18 and at or below 65", "AND", (">=", 18), ("<=", 65)),
+    ],
+)
+def test_an_at_or_bound_in_a_two_bound_age_keeps_the_boundary_age(details, join, first, second):
+    sql, params = _generate_with_age("inclusion", details)
+
+    assert f"({_AGE} {first[0]} :age_1 {join} {_AGE} {second[0]} :age_2)" in sql
+    assert params == {"age_1": first[1], "age_2": second[1]}
+
+
+# With the "or" in "at or" set aside, a comma is the only join left, and a comma isn't a
+# join ("under 18, over 65" fails too), so these fail instead of building > 65 (#571).
+@pytest.mark.parametrize("side", ["inclusion", "exclusion"])
+@pytest.mark.parametrize(
+    "details",
+    [
+        "under 18, at or above 65",
+        "18 or younger, at or above 65",
+        "< 18; at or above 65",
+        "at or below 18, over 65",
+    ],
+)
+def test_an_at_or_bound_with_no_join_word_fails_the_request(side, details):
+    with pytest.raises(ValueError, match="A demographic concept produced no SQL condition"):
+        _generate_with_age(side, details)

@@ -45,6 +45,9 @@ class SQLGenerator:
         rf"{_AGE_RIGHT_AFTER}(?:\bor\s+(?:less|fewer|lower)\b|\band\s+(?:younger|under|below)\b)"
         r"|\bor\s+(?:younger|under|below)\b(?!\s*(?:than\s*)?\d)"
     )
+    # The "or" in "at or above 65" and "equal to or under 18" names an inclusive bound
+    # (#554). It is never the join between two bounds (#571).
+    _AT_OR = r"\b(?:at|equals?(?:\s+to)?)\s+or\s+"
     # "familial" and "FH" are left out: they also name the patient's own diagnosis,
     # as in familial hypercholesterolemia.
     _FAMILY_HISTORY = re.compile(
@@ -561,7 +564,11 @@ class SQLGenerator:
                 rf"\s*(?:{SQLGenerator._AGE_GE_AFTER}|{SQLGenerator._AGE_LE_AFTER})"
             ).match(text, first.end(), second.start())
         start = suffix.end() if suffix else first.end()
-        joins = list(re.finditer(r"\b(and|or)\b", text[start : second.start()]))
+        # Blank out the "or" in "at or above 65" so it can't be taken as the join (#571).
+        between = re.sub(
+            SQLGenerator._AT_OR, lambda m: " " * len(m.group()), text[start : second.start()]
+        )
+        joins = list(re.finditer(r"\b(and|or)\b", between))
         if len(joins) != 1:
             return None, None
         join = joins[0]
@@ -590,7 +597,7 @@ class SQLGenerator:
         # Inclusive forms first: "65 or over" contains "over" and ">=" contains ">" (#404).
         # Word boundaries keep "senior over 65" strict.
         # "> = 65", "equal to or greater than 65" and "at or above 65" too (#554).
-        at_or = r"\b(?:at|equals?(?:\s+to)?)\s+or\s+"
+        at_or = SQLGenerator._AT_OR
         ge_pattern = (
             rf">\s*=|=>|≥|\bat least\b|{at_or}(?:greater|more|higher|older|over|above)"
             rf"(?:\s+than)?\b|{SQLGenerator._AGE_GE_AFTER}"
