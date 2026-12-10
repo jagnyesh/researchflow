@@ -78,6 +78,10 @@ class ViewMaterializer:
         view. Lives in HAPI :5433 alongside the MVs so both the writer
         (this script) and reader (HybridRunner via HAPIDBClient) reach
         it without cross-DB connections.
+
+        MaterializedViewService.refresh_view also appends here (#439), so a
+        refresh through the admin API or scripts/refresh_materialized_views.py
+        moves the anchor too.
         """
         await conn.execute(
             f"""
