@@ -124,7 +124,8 @@ ANTHROPIC_API_KEY=sk-ant-api03-your-key-here
 
 # Optional (have defaults)
 DATABASE_URL=sqlite+aiosqlite:///./dev.db
-A2A_JWT_SECRET=devsecret
+A2A_JWT_SECRET=devsecret   # required in production
+A2A_CLIENTS=               # client_id:client_secret pairs for /a2a/token
 ```
 
 ## View Diagrams
