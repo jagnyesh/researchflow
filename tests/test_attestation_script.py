@@ -1,4 +1,4 @@
-"""Tests for scripts/attestation.sh (`read`, `carry`, `status`).
+"""Tests for scripts/attestation.sh (`read`, `carry`, `status`, `post`).
 
 The script is the reader behind the required `attestation` status check, so a wrong
 `success` lets a PR merge on a stale or blocked review and a wrong `failure` blocks
@@ -69,6 +69,14 @@ scripted() {
 if [ "$1" = api ]; then
   scripted "${FAKE_GH_API_CODES:-/nonexistent}"
   echo "$*" >>"$FAKE_GH_API_LOG"
+  exit 0
+fi
+if [ "$1 $2" = "pr comment" ]; then
+  scripted "${FAKE_GH_COMMENT_CODES:-/nonexistent}"
+  # Records the call and the posted body, as the real `gh pr comment <n> --body-file <f>` would post it.
+  [ "$4" = --body-file ] || { echo "fake gh: unsupported: $*" >&2; exit 64; }
+  echo "$*" >>"$FAKE_GH_COMMENT_LOG"
+  cat "$5" >>"$FAKE_GH_COMMENT_LOG"
   exit 0
 fi
 [ "$1 $2" = "pr view" ] || { echo "fake gh: unsupported: $*" >&2; exit 64; }
@@ -155,6 +163,8 @@ def fake_gh(tmp_path):
             "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}",
             "FAKE_GH_FIXTURE": str(tmp_path / "pr.json"),
             "FAKE_GH_API_LOG": str(tmp_path / "api.log"),
+            "FAKE_GH_COMMENT_LOG": str(tmp_path / "comment.log"),
+            "FAKE_GH_COMMENT_CODES": str(tmp_path / "comment.codes"),
             "FAKE_GH_API_CODES": str(tmp_path / "api.codes"),
             "FAKE_GH_VIEW_CODES": str(tmp_path / "view.codes"),
             "ATTESTATION_RETRY_SLEEP": "0",
@@ -1207,3 +1217,157 @@ def test_carry_branch_rewound_past_the_root_fails_lineage_ok(fake_gh, repo):
     r = run_carry(fake_gh, repo, old, new)
     assert r.returncode == 1
     assert "lineage-ok" not in r.stdout.splitlines()
+
+
+# ------------------------------------------------------------------ post (#561)
+# Step 7 posts through `post`, which runs `review_metrics.py --check-body` on the drafted comment and
+# the Red-first rule on the PR's current body first, and posts nothing when either fails. The refused
+# bodies are the first attestations three lanes posted on 2026-12-04, trimmed to the lines that fail.
+
+SHA = "b4f2ae98252c9e6b90e9bda0c5c0beb8a77a64dd"
+HEAD = "## Review attestation\n- Verdict: SHIP\n- Reviewed-Commit: " + SHA + "\n"
+WELL_FORMED_BODY = (
+    HEAD + "- Reviewer 1 (test): fresh-context subagent (Step 2), 1 pass(es), SHIP\n"
+    "- Findings:\n  - finding 1: x → fixed\n"
+)
+# #556: the findings written inline on the `- Findings:` line.
+BODY_556 = (
+    HEAD + "- Reviewer 1 (Sonnet 5.5): fresh-context subagent (Step 2), 1 pass, SHIP\n"
+    "- Findings: finding 1, test depends on the langsmith create_run kwargs shape; fails loudly via "
+    "its assert guard, not a silent pass → accepted.\n"
+)
+# #557: dispositions that start `noted, not fixed` and `no action`.
+BODY_557 = (
+    HEAD + "- Reviewer 1 (Sonnet 5.5): fresh-context subagent (Step 2), 1 pass(es), SHIP\n"
+    "- Findings:\n"
+    "  - finding 1: create_materialized_views.py writes no mv_refresh_metadata row → noted, not "
+    "fixed: a build rather than a refresh\n"
+    "  - finding 2: docstrings name mv_refresh_metadata as source of truth → noted, no action\n"
+)
+CARRY_BODY = (
+    "## Review attestation\n- Verdict: SHIP (carried forward)\n"
+    f"- Reviewed-Commit: {'c' * 40}\n- Carried-From: {SHA}\n"
+    f"- Basis: merge from main {'d' * 40}; tree {'e' * 40} equals merge-tree(Carried-From, main)\n"
+    "- Reviewer: no new review; carried from the root attestation\n"
+    "- Findings: as in the root attestation\n"
+)
+
+
+def post(fake_gh, attestation, pr_body=RED_FIRST_BODY):
+    fake_gh.serve({"headRefOid": SHA, "body": pr_body}, raw=True)
+    f = Path(fake_gh.cwd) / "attestation.md"
+    f.write_text(attestation)
+    return fake_gh.run("post", "1", str(f))
+
+
+def comments_posted(fake_gh):
+    log = Path(fake_gh.env["FAKE_GH_COMMENT_LOG"])
+    return log.read_text() if log.exists() else ""
+
+
+@pytest.mark.parametrize(
+    "body, problem",
+    [
+        (BODY_556, "Findings line has inline text, not a nested list"),
+        (BODY_557, "is not fixed, accepted, filed, routed or noted"),
+    ],
+    ids=["556-inline-findings", "557-unknown-disposition"],
+)
+def test_post_refuses_a_malformed_attestation_and_posts_nothing(fake_gh, body, problem):
+    r = post(fake_gh, body)
+    assert r.returncode == 1, r.stderr
+    assert problem in r.stderr
+    assert "nothing posted" in r.stderr
+    assert comments_posted(fake_gh) == ""
+
+
+def test_post_refuses_when_the_pr_body_has_no_red_first_line(fake_gh):
+    # #560: a well-formed attestation on a PR whose body has no filled Red-first: line.
+    r = post(fake_gh, WELL_FORMED_BODY, pr_body="## Testing evidence\n- Risk tier: low\n")
+    assert r.returncode == 1, r.stderr
+    assert "no filled Red-first: line" in r.stderr
+    assert comments_posted(fake_gh) == ""
+
+
+def test_post_reports_both_problems_at_once(fake_gh):
+    r = post(fake_gh, BODY_556, pr_body="no evidence here\n")
+    assert r.returncode == 1
+    assert "inline text" in r.stderr and "Red-first" in r.stderr
+    assert comments_posted(fake_gh) == ""
+
+
+def test_post_posts_a_well_formed_attestation(fake_gh):
+    r = post(fake_gh, WELL_FORMED_BODY)
+    assert r.returncode == 0, r.stderr
+    call, *body = comments_posted(fake_gh).splitlines()
+    assert call.startswith("pr comment 1 --body-file ")
+    assert "\n".join(body) + "\n" == WELL_FORMED_BODY
+
+
+def test_post_posts_a_well_formed_carry_forward(fake_gh):
+    # A carry-forward's `Findings: as in the root attestation` would fail --check-body, which is
+    # for root attestations; post checks its two commit lines instead.
+    r = post(fake_gh, CARRY_BODY)
+    assert r.returncode == 0, r.stderr
+    assert "- Carried-From: " + SHA in comments_posted(fake_gh)
+
+
+def test_post_refuses_a_carry_forward_with_a_short_carried_from(fake_gh):
+    r = post(fake_gh, CARRY_BODY.replace(SHA, SHA[:7]))
+    assert r.returncode == 1
+    assert "Carried-From: <40-hex sha>" in r.stderr
+    assert comments_posted(fake_gh) == ""
+
+
+def test_post_refuses_an_attestation_with_no_reviewed_commit(fake_gh):
+    r = post(fake_gh, WELL_FORMED_BODY.replace("- Reviewed-Commit:", "- Reviewed commit:"))
+    assert r.returncode == 1
+    assert "Reviewed-Commit" in r.stderr
+    assert comments_posted(fake_gh) == ""
+
+
+def test_post_posts_nothing_when_the_pr_body_cannot_be_read(fake_gh):
+    fake_gh.env = {**fake_gh.env, "FAKE_GH_FAIL": "1"}
+    r = post(fake_gh, WELL_FORMED_BODY)
+    assert r.returncode == 3
+    assert comments_posted(fake_gh) == ""
+
+
+def test_post_reports_a_format_problem_even_when_the_pr_body_cannot_be_read(fake_gh):
+    fake_gh.env = {**fake_gh.env, "FAKE_GH_FAIL": "1"}
+    r = post(fake_gh, BODY_556)
+    assert r.returncode == 1
+    assert "inline text" in r.stderr
+    assert comments_posted(fake_gh) == ""
+
+
+@pytest.mark.parametrize(
+    "body, problem",
+    [
+        (WELL_FORMED_BODY.replace("## Review attestation\n", ""), "first line"),
+        ("\n" + WELL_FORMED_BODY, "first line"),
+        (WELL_FORMED_BODY.replace("- Verdict: SHIP\n", ""), "no `- Verdict:` line"),
+        (CARRY_BODY.replace("## Review attestation\n", ""), "first line"),
+        (CARRY_BODY.replace("SHIP (carried forward)", "BLOCK"), "SHIP (carried forward)"),
+    ],
+    ids=["no-heading", "blank-first-line", "no-verdict", "carry-no-heading", "carry-block"],
+)
+def test_post_refuses_a_body_the_reader_would_not_count(fake_gh, body, problem):
+    # --check-body reads neither the heading nor the Verdict line; the reader needs both (review of #561).
+    r = post(fake_gh, body)
+    assert r.returncode == 1, r.stderr
+    assert problem in r.stderr
+    assert comments_posted(fake_gh) == ""
+
+
+def test_post_a_failed_comment_exits_4_and_says_it_may_have_posted(fake_gh):
+    script_codes(fake_gh, "COMMENT", [502])
+    r = post(fake_gh, WELL_FORMED_BODY)
+    assert r.returncode == 4
+    assert "may still have posted" in r.stderr
+
+
+def test_post_without_a_file_prints_usage(fake_gh):
+    r = fake_gh.run("post", "1")
+    assert r.returncode == 2
+    assert comments_posted(fake_gh) == ""

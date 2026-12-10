@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The review-attestation reader. One copy, called by .github/workflows/attestation.yml
-# and by .claude/skills/validate-and-ship (Steps 7.4, 7.5 and 8), so the two can't drift.
+# and by .claude/skills/validate-and-ship (Steps 7, 7.4, 7.5 and 8), so the two can't drift.
 #
+#   attestation.sh post   <pr> <file>   check an attestation and the PR body, then post it (Step 7); refuses on any problem
 #   attestation.sh read   <pr>          print the 7.5 reader's lines (EDITED, NEWEST, ROOT, MISSING, IGNORED)
 #   attestation.sh carry  <pr> <root>   run the 7.4 carry-forward checks against the PR's head
 #   attestation.sh status <pr>          decide the `attestation` status: prints "<state>\t<head-sha>\t<description>"
@@ -9,11 +10,11 @@
 #
 # Needs gh (authenticated; GH_REPO selects the repo when not run inside a clone of it). `carry` and
 # `status` also need a clone with `origin` pointing at the repo. Nothing here checks out, builds or
-# runs the PR's code: it reads comments through the API and runs git plumbing on fetched objects.
+# runs the PR's code: it reads comments through the API (`post` also writes one) and runs git plumbing on fetched objects.
 set -euo pipefail
 
 usage() {
-  sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -246,8 +247,59 @@ set_status() {
     -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null
 }
 
+# Step 7's post, behind the checks a lane used to be told to run first (#561). Posts nothing, and exits
+# 1, when the body fails `review_metrics.py --check-body` or the PR body fails the Red-first rule; exits
+# 3, also posting nothing, when no problem was found but a check couldn't run; exits 4 when the post
+# itself failed, which may still have posted. A carry-forward (a `- Carried-From:` line) skips
+# --check-body, whose Findings and Reviewer rules a carry doesn't follow, and needs both commit lines.
+post() {
+  local file=$1 metrics body out rc key problems=0 unchecked=0
+  metrics="$(dirname "$0")/review_metrics.py"
+  [ -f "$file" ] || { echo "post: no such file: $file" >&2; return 3; }
+  # The reader counts only a comment whose first line is the heading, and reads its Verdict line;
+  # --check-body checks neither.
+  head -n1 "$file" | grep -Eq '^## Review attestation[[:space:]]*$' \
+    || { echo "attestation format: the first line isn't \`## Review attestation\`" >&2; problems=1; }
+  grep -q '^- Verdict: ' "$file" || { echo "attestation format: no \`- Verdict:\` line" >&2; problems=1; }
+  if grep -q '^- Carried-From:' "$file"; then
+    grep -Eq '^- Verdict: SHIP \(carried forward\)[[:space:]]*$' "$file" \
+      || { echo "attestation format: a carry-forward's verdict must be \`SHIP (carried forward)\`" >&2; problems=1; }
+    for key in Reviewed-Commit Carried-From; do
+      grep -Eq "^- $key: [0-9a-f]{40}[[:space:]]*\$" "$file" \
+        || { echo "attestation format: no \`- $key: <40-hex sha>\` line (spelled exactly)" >&2; problems=1; }
+    done
+  else
+    python3 -I "$metrics" --check-body "$file" >/dev/null || problems=1
+  fi
+  if body=$(gh_retry pr view "$pr" --json body -q .body); then
+    out=$(printf '%s\n' "$body" | python3 -I "$metrics" --check-red-first -) && rc=0 || rc=$?
+  else
+    rc=3
+  fi
+  case $rc in
+    0) ;;
+    10) echo "red-first: $out" >&2; problems=1 ;;
+    *) echo "post: the Red-first check on the PR body failed to run" >&2; unchecked=1 ;;
+  esac
+  # A problem found wins over a check that couldn't run, so the lane sees what to fix.
+  if [ "$problems" -ne 0 ]; then
+    echo "post: refused; nothing posted. Fix the above and run post again." >&2
+    return 1
+  fi
+  [ "$unchecked" -eq 0 ] || { echo "post: nothing posted" >&2; return 3; }
+  # No retry: a 5xx may still have posted, and a second copy would land in the audit trail.
+  gh pr comment "$pr" --body-file "$file" || {
+    echo "post: gh pr comment failed; the comment may still have posted. Check the PR before you run post again." >&2
+    return 4
+  }
+}
+
 case "$cmd" in
   set-status) set_status ;;
+  post)
+    [ -n "${3:-}" ] || usage
+    post "$3"
+    ;;
   read) read_attestations ;;
   carry)
     [ -n "${3:-}" ] || usage
