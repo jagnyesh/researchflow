@@ -72,6 +72,7 @@ if [ "$1" = api ]; then
   exit 0
 fi
 if [ "$1 $2" = "pr comment" ]; then
+  scripted "${FAKE_GH_COMMENT_CODES:-/nonexistent}"
   # Records the call and the posted body, as the real `gh pr comment <n> --body-file <f>` would post it.
   [ "$4" = --body-file ] || { echo "fake gh: unsupported: $*" >&2; exit 64; }
   echo "$*" >>"$FAKE_GH_COMMENT_LOG"
@@ -163,6 +164,7 @@ def fake_gh(tmp_path):
             "FAKE_GH_FIXTURE": str(tmp_path / "pr.json"),
             "FAKE_GH_API_LOG": str(tmp_path / "api.log"),
             "FAKE_GH_COMMENT_LOG": str(tmp_path / "comment.log"),
+            "FAKE_GH_COMMENT_CODES": str(tmp_path / "comment.codes"),
             "FAKE_GH_API_CODES": str(tmp_path / "api.codes"),
             "FAKE_GH_VIEW_CODES": str(tmp_path / "view.codes"),
             "ATTESTATION_RETRY_SLEEP": "0",
@@ -1337,6 +1339,32 @@ def test_post_reports_a_format_problem_even_when_the_pr_body_cannot_be_read(fake
     assert r.returncode == 1
     assert "inline text" in r.stderr
     assert comments_posted(fake_gh) == ""
+
+
+@pytest.mark.parametrize(
+    "body, problem",
+    [
+        (WELL_FORMED_BODY.replace("## Review attestation\n", ""), "first line"),
+        ("\n" + WELL_FORMED_BODY, "first line"),
+        (WELL_FORMED_BODY.replace("- Verdict: SHIP\n", ""), "no `- Verdict:` line"),
+        (CARRY_BODY.replace("## Review attestation\n", ""), "first line"),
+        (CARRY_BODY.replace("SHIP (carried forward)", "BLOCK"), "SHIP (carried forward)"),
+    ],
+    ids=["no-heading", "blank-first-line", "no-verdict", "carry-no-heading", "carry-block"],
+)
+def test_post_refuses_a_body_the_reader_would_not_count(fake_gh, body, problem):
+    # --check-body reads neither the heading nor the Verdict line; the reader needs both (review of #561).
+    r = post(fake_gh, body)
+    assert r.returncode == 1, r.stderr
+    assert problem in r.stderr
+    assert comments_posted(fake_gh) == ""
+
+
+def test_post_a_failed_comment_exits_4_and_says_it_may_have_posted(fake_gh):
+    script_codes(fake_gh, "COMMENT", [502])
+    r = post(fake_gh, WELL_FORMED_BODY)
+    assert r.returncode == 4
+    assert "may still have posted" in r.stderr
 
 
 def test_post_without_a_file_prints_usage(fake_gh):

@@ -249,13 +249,21 @@ set_status() {
 
 # Step 7's post, behind the checks a lane used to be told to run first (#561). Posts nothing, and exits
 # 1, when the body fails `review_metrics.py --check-body` or the PR body fails the Red-first rule; exits
-# 3, also posting nothing, when no problem was found but a check couldn't run. A carry-forward (a `- Carried-From:` line) skips
+# 3, also posting nothing, when no problem was found but a check couldn't run; exits 4 when the post
+# itself failed, which may still have posted. A carry-forward (a `- Carried-From:` line) skips
 # --check-body, whose Findings and Reviewer rules a carry doesn't follow, and needs both commit lines.
 post() {
   local file=$1 metrics body out rc key problems=0 unchecked=0
   metrics="$(dirname "$0")/review_metrics.py"
   [ -f "$file" ] || { echo "post: no such file: $file" >&2; return 3; }
+  # The reader counts only a comment whose first line is the heading, and reads its Verdict line;
+  # --check-body checks neither.
+  head -n1 "$file" | grep -Eq '^## Review attestation[[:space:]]*$' \
+    || { echo "attestation format: the first line isn't \`## Review attestation\`" >&2; problems=1; }
+  grep -q '^- Verdict: ' "$file" || { echo "attestation format: no \`- Verdict:\` line" >&2; problems=1; }
   if grep -q '^- Carried-From:' "$file"; then
+    grep -Eq '^- Verdict: SHIP \(carried forward\)[[:space:]]*$' "$file" \
+      || { echo "attestation format: a carry-forward's verdict must be \`SHIP (carried forward)\`" >&2; problems=1; }
     for key in Reviewed-Commit Carried-From; do
       grep -Eq "^- $key: [0-9a-f]{40}[[:space:]]*\$" "$file" \
         || { echo "attestation format: no \`- $key: <40-hex sha>\` line (spelled exactly)" >&2; problems=1; }
@@ -280,7 +288,10 @@ post() {
   fi
   [ "$unchecked" -eq 0 ] || { echo "post: nothing posted" >&2; return 3; }
   # No retry: a 5xx may still have posted, and a second copy would land in the audit trail.
-  gh pr comment "$pr" --body-file "$file"
+  gh pr comment "$pr" --body-file "$file" || {
+    echo "post: gh pr comment failed; the comment may still have posted. Check the PR before you run post again." >&2
+    return 4
+  }
 }
 
 case "$cmd" in
