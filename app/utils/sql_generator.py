@@ -572,6 +572,9 @@ class SQLGenerator:
         if len(joins) != 1:
             return None, None
         join = joins[0]
+        if re.match(r"\s*equal", text[start + join.end() :]):
+            # "under 18 or equal, at or above 65": the "or" belongs to "or equal" (#571).
+            return None, None
         bounds = (
             SQLGenerator._parse_age_bound(text[: start + join.start()]),
             SQLGenerator._parse_age_bound(text[start + join.end() :]),
@@ -634,7 +637,9 @@ class SQLGenerator:
             r"\bor\s+(?:older|over|above|younger|under|below|greater|more|higher|less|fewer|lower)"
             r"\b(?=\s*(?:than\s*)?\d)"
         )
-        if re.search(and_form, rest) or re.search(or_form, rest):
+        # An "at or" with no age word right after it ("at or > 65", "at or just above 65")
+        # isn't read above; the strict form left over would drop the boundary age (#571).
+        if re.search(and_form, rest) or re.search(or_form, rest) or re.search(at_or, rest):
             return None, None
         if (ge or gt) and (le or lt):
             # "under 65 and over": one number, both directions (ADR 0043).

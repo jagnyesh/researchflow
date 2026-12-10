@@ -506,7 +506,8 @@ def test_an_at_or_bound_in_a_two_bound_age_keeps_the_boundary_age(details, join,
 
 
 # With the "or" in "at or" set aside, a comma is the only join left, and a comma isn't a
-# join ("under 18, over 65" fails too), so these fail instead of building > 65 (#571).
+# join ("under 18, over 65" fails too), so these fail instead of building > 65. An "at or"
+# that no age word follows, and an "or equal" after the join, fail too (#571).
 @pytest.mark.parametrize("side", ["inclusion", "exclusion"])
 @pytest.mark.parametrize(
     "details",
@@ -515,6 +516,14 @@ def test_an_at_or_bound_in_a_two_bound_age_keeps_the_boundary_age(details, join,
         "18 or younger, at or above 65",
         "< 18; at or above 65",
         "at or below 18, over 65",
+        "under 18 or at or > 65",
+        "over 18 and at or < 65",
+        "under 18 or at or just above 65",
+        "over 18 and at or just under 65",
+        "under 18 or equal, at or above 65",
+        "under 18 or equal or over 65",
+        "at or > 65",
+        "at or just above 65",
     ],
 )
 def test_an_at_or_bound_with_no_join_word_fails_the_request(side, details):
