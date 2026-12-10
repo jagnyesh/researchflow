@@ -192,7 +192,8 @@ ANTHROPIC_API_KEY=sk-ant-...
 
 # Optional
 DATABASE_URL=postgresql+asyncpg://user:pass@localhost/dbname
-A2A_JWT_SECRET=your-secret-key
+A2A_JWT_SECRET=your-secret-key   # required in production
+A2A_CLIENTS=id:secret            # clients allowed to get a service token
 ```
 
 ### Agent Configuration
