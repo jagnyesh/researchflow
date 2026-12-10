@@ -19,7 +19,6 @@ class ApprovalResponse(PHIInputModel):
     """
 
     decision: Literal["approve", "reject", "modify"]
-    reviewer: ShortText
     notes: Optional[MediumText] = None
     modifications: Optional[BoundedDict] = None
 
