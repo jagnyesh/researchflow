@@ -262,6 +262,9 @@ class DataExtractionAgent(BaseAgent):
 
         logger.info(f"[{self.agent_id}] Starting extraction for {request_id}")
 
+        if request_id:
+            self._remove_earlier_package(request_id)
+
         # Step 1: Execute phenotype query to get patient cohort
         cohort = await self._execute_phenotype_query(sql_query, parameters)
 
@@ -471,6 +474,18 @@ class DataExtractionAgent(BaseAgent):
             "next_task": "validate_preview",
             "additional_context": {"preview_package": preview_package},
         }
+
+    def _remove_earlier_package(self, request_id: str) -> None:
+        """Remove an earlier run's CSVs and ZIP from the request's delivery directory.
+
+        A rerun writes only the CSVs its own package lists, and the ZIP takes
+        every file in the directory, so an earlier run's file for an element
+        the rerun didn't write would otherwise be delivered with it (#503).
+        """
+        request_dir = self.file_storage._get_request_directory(request_id)
+        for path in request_dir.iterdir():
+            if path.suffix.lower() in (".csv", ".zip") and (path.is_symlink() or path.is_file()):
+                path.unlink()
 
     async def _execute_phenotype_query(self, phenotype_sql: str, parameters: dict = None) -> list:
         """
