@@ -50,8 +50,8 @@ def verify_service_token(token: str) -> Optional[str]:
     if not token:
         return None
     try:
-        payload = jwt.decode(token, secret, algorithms=["HS256"], options={"require_exp": True})
-    except (JWTError, TypeError, ValueError):  # jose raises TypeError on a null exp, nbf or iat
+        payload = jwt.decode(token, secret, algorithms=["HS256"], options={"require": ["exp"]})
+    except JWTError:  # PyJWT raises its own errors for a null exp, nbf or iat
         return None
     sub = payload.get("sub")
     return sub if isinstance(sub, str) and sub.strip() else None
