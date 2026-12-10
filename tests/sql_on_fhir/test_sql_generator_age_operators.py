@@ -11,7 +11,7 @@ import pytest
 from app.utils.sql_generator import SQLGenerator
 from tests.fixtures import RequirementsBuilder as RB
 
-_AGE_COMPARISON = re.compile(r"AGE\(CURRENT_DATE, p\.birth_date::date\)\) (>=|<=|>|<) :(\w+)")
+_AGE_COMPARISON = re.compile(r"AGE\(CURRENT_DATE, p\.birth_date::date\)\) (>=|<=|>|<|=) :(\w+)")
 
 
 def _age_predicate(details):
@@ -340,3 +340,147 @@ def test_an_and_form_before_a_two_bound_age_stays_strict():
 def test_an_and_form_cut_off_from_the_age_fails_the_request(side, details):
     with pytest.raises(ValueError, match="A demographic concept produced no SQL condition"):
         _generate_with_age(side, details)
+
+
+# #553: the extraction prompt lists "=" among the age comparisons, so an exact age builds
+# age = N. "aged 65", "65 years old" and a bare "65" still fail: nothing in them says
+# exact rather than a cut-off "65+" (owner's call, 2026-12-09).
+@pytest.mark.parametrize(
+    "details", ["= 65", "=65", "== 65", "exactly 65", "age = 65", "exactly 65 years old"]
+)
+def test_an_exact_age_builds_an_equality(details):
+    op, value, sql = _age_predicate(details)
+
+    assert (op, value) == ("=", 65)
+    assert sql.count("p.deceased IS NOT TRUE") == 1, sql
+
+
+def test_an_excluded_exact_age_removes_only_known_matches():
+    sql, params = _generate_with_age("exclusion", "= 65")
+
+    assert f"({_AGE} = :age_1) IS NOT TRUE" in sql, sql
+    assert params["age_1"] == 65
+
+
+@pytest.mark.parametrize("side", ["inclusion", "exclusion"])
+@pytest.mark.parametrize(
+    "details",
+    [
+        "aged 65",
+        "65",
+        "65 years old",
+        "!= 65",
+        "!== 65",
+        "=/= 65",
+        "/= 65",
+        "=! 65",
+        "~= 65",
+        "! = 65",
+        "= -65",
+        "= > 65",
+        "age = >65",
+        "age = < 50",
+        "age = <18 or >65",
+        "age = 65 plus",
+        "= up to 65",
+        "age = minimum 65",
+        "reject = 65",
+        "exactly 65 plus",
+        "/ = 65",
+        "~ = 65",
+        "=\\= 65",
+        "= 65 or more",
+        "exactly 65 or older",
+        "= > 65 exactly",
+        "> or = 65",
+        "exactly over 65",
+    ],
+)
+def test_an_age_neither_exact_nor_one_bound_fails_the_request(side, details):
+    with pytest.raises(ValueError, match="A demographic concept produced no SQL condition"):
+        _generate_with_age(side, details)
+
+
+# #554: a connector other than " and " before an inclusive word read the word as strict.
+@pytest.mark.parametrize(
+    "details,expected",
+    [
+        ("65 & over", (">=", 65)),
+        ("65&over", (">=", 65)),
+        ("65 & up", (">=", 65)),
+        ("65-and-over", (">=", 65)),
+        ("65and over", (">=", 65)),
+        ("65/over", (">=", 65)),
+        ("65 / older", (">=", 65)),
+        ("18/under", ("<=", 18)),
+        ("65or older", (">=", 65)),
+        ("18 & under", ("<=", 18)),
+        ("18-and-under", ("<=", 18)),
+    ],
+)
+def test_an_and_form_after_another_connector_keeps_the_boundary_age(details, expected):
+    op, value, _ = _age_predicate(details)
+
+    assert (op, value) == expected
+
+
+@pytest.mark.parametrize(
+    "details,expected",
+    [
+        ("equal to or greater than 65", (">=", 65)),
+        ("equal to or older than 65", (">=", 65)),
+        ("equal to or less than 50", ("<=", 50)),
+        ("equal or greater than 65", (">=", 65)),
+        ("at or above 65", (">=", 65)),
+        ("at or over 65", (">=", 65)),
+        ("at or older than 65", (">=", 65)),
+        ("equal to or over 65", (">=", 65)),
+        ("at or below 18", ("<=", 18)),
+        ("equal to or under 18", ("<=", 18)),
+        ("> = 65", (">=", 65)),
+        ("< = 50", ("<=", 50)),
+    ],
+)
+def test_an_equal_to_or_bound_keeps_the_boundary_age(details, expected):
+    op, value, _ = _age_predicate(details)
+
+    assert (op, value) == expected
+
+
+# An "or" age word right before the age has no safe reading: "seniors or over 65" means
+# > 65, but "on or above 65" means >= 65. Only "at or" and "equal(s) (to) or" build (#554).
+@pytest.mark.parametrize("side", ["inclusion", "exclusion"])
+@pytest.mark.parametrize(
+    "details",
+    [
+        "seniors or over 65",
+        "adults or older than 65",
+        "children or under 18",
+        "kids or younger than 18",
+        "on or above 65",
+        "same age or older than 65",
+        "reaching or over 65",
+        "on or greater than 65",
+        "same or more than 65",
+        "on or less than 18",
+    ],
+)
+def test_an_or_age_word_before_the_age_fails_the_request(side, details):
+    with pytest.raises(ValueError, match="A demographic concept produced no SQL condition"):
+        _generate_with_age(side, details)
+
+
+@pytest.mark.parametrize(
+    "details,expected",
+    [
+        ("65 or over", (">=", 65)),
+        ("65 yrs or older", (">=", 65)),
+        ("18 or under", ("<=", 18)),
+        ("equals or above 65", (">=", 65)),
+        ("equals or greater than 65", (">=", 65)),
+    ],
+)
+def test_an_or_age_word_after_the_age_stays_inclusive(details, expected):
+    op, value, _ = _age_predicate(details)
+
+    assert (op, value) == expected
