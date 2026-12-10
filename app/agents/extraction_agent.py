@@ -123,8 +123,9 @@ def _can_be_file_name(name) -> bool:
     if not isinstance(name, str) or any(c in name for c in ("/", "\\", "\x00")):
         return False
     try:
+        os.fsencode(f"{name}.csv")  # the encoding the write uses
         return len(f"{name}.csv".encode("utf-8")) <= _NAME_MAX
-    except UnicodeEncodeError:  # a lone surrogate
+    except UnicodeEncodeError:  # a lone surrogate, or a character the locale lacks
         return False
 
 

@@ -21,14 +21,16 @@ MARKER = "secretname"
 TOO_LONG = MARKER + "q" * 242
 TOO_LONG_MULTIBYTE = MARKER + "é" * 121
 LONE_SURROGATE = MARKER + "\ud800"
+# Python's surrogateescape would write this one, as a name that isn't valid UTF-8.
+ESCAPED_SURROGATE = MARKER + "\udc80"
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("task", ["extract_data", "extract_preview"])
 @pytest.mark.parametrize(
     "bad",
-    [TOO_LONG, TOO_LONG_MULTIBYTE, LONE_SURROGATE],
-    ids=["too-long", "too-long-multibyte", "lone-surrogate"],
+    [TOO_LONG, TOO_LONG_MULTIBYTE, LONE_SURROGATE, ESCAPED_SURROGATE],
+    ids=["too-long", "too-long-multibyte", "lone-surrogate", "escaped-surrogate"],
 )
 async def test_a_name_that_cant_be_written_fails_before_anything_runs(
     monkeypatch, delivery_dir, caplog, task, bad
@@ -42,6 +44,7 @@ async def test_a_name_that_cant_be_written_fails_before_anything_runs(
 
     assert calls == []
     assert _written(delivery_dir) == set()
+    assert "position 2" in str(raised.value)
     assert "position 2" in caplog.text
     for text in (str(raised.value), caplog.text):
         assert MARKER not in text
