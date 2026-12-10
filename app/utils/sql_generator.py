@@ -623,7 +623,10 @@ class SQLGenerator:
         # An "or" age word right before the age ("seniors or over 65") has no safe reading:
         # "on or above 65" is inclusive, "seniors or over 65" strict. "at or" and "equal to
         # or" were read as inclusive above; every other one fails (#554).
-        or_form = r"\bor\s+(?:older|over|above|younger|under|below)\b(?=\s*(?:than\s*)?\d)"
+        or_form = (
+            r"\bor\s+(?:older|over|above|younger|under|below|greater|more|higher|less|fewer|lower)"
+            r"\b(?=\s*(?:than\s*)?\d)"
+        )
         if re.search(and_form, rest) or re.search(or_form, rest):
             return None, None
         if (ge or gt) and (le or lt):

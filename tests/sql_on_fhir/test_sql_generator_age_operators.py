@@ -460,6 +460,9 @@ def test_an_equal_to_or_bound_keeps_the_boundary_age(details, expected):
         "on or above 65",
         "same age or older than 65",
         "reaching or over 65",
+        "on or greater than 65",
+        "same or more than 65",
+        "on or less than 18",
     ],
 )
 def test_an_or_age_word_before_the_age_fails_the_request(side, details):
