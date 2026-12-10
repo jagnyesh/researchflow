@@ -1331,6 +1331,14 @@ def test_post_posts_nothing_when_the_pr_body_cannot_be_read(fake_gh):
     assert comments_posted(fake_gh) == ""
 
 
+def test_post_reports_a_format_problem_even_when_the_pr_body_cannot_be_read(fake_gh):
+    fake_gh.env = {**fake_gh.env, "FAKE_GH_FAIL": "1"}
+    r = post(fake_gh, BODY_556)
+    assert r.returncode == 1
+    assert "inline text" in r.stderr
+    assert comments_posted(fake_gh) == ""
+
+
 def test_post_without_a_file_prints_usage(fake_gh):
     r = fake_gh.run("post", "1")
     assert r.returncode == 2

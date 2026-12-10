@@ -249,10 +249,10 @@ set_status() {
 
 # Step 7's post, behind the checks a lane used to be told to run first (#561). Posts nothing, and exits
 # 1, when the body fails `review_metrics.py --check-body` or the PR body fails the Red-first rule; exits
-# 3, also posting nothing, when a check can't run. A carry-forward (a `- Carried-From:` line) skips
+# 3, also posting nothing, when no problem was found but a check couldn't run. A carry-forward (a `- Carried-From:` line) skips
 # --check-body, whose Findings and Reviewer rules a carry doesn't follow, and needs both commit lines.
 post() {
-  local file=$1 metrics body out rc key problems=0
+  local file=$1 metrics body out rc key problems=0 unchecked=0
   metrics="$(dirname "$0")/review_metrics.py"
   [ -f "$file" ] || { echo "post: no such file: $file" >&2; return 3; }
   if grep -q '^- Carried-From:' "$file"; then
@@ -263,17 +263,22 @@ post() {
   else
     python3 -I "$metrics" --check-body "$file" >/dev/null || problems=1
   fi
-  body=$(gh_retry pr view "$pr" --json body -q .body) || return 3
-  out=$(printf '%s\n' "$body" | python3 -I "$metrics" --check-red-first -) && rc=0 || rc=$?
+  if body=$(gh_retry pr view "$pr" --json body -q .body); then
+    out=$(printf '%s\n' "$body" | python3 -I "$metrics" --check-red-first -) && rc=0 || rc=$?
+  else
+    rc=3
+  fi
   case $rc in
     0) ;;
     10) echo "red-first: $out" >&2; problems=1 ;;
-    *) echo "post: the Red-first check failed to run" >&2; return 3 ;;
+    *) echo "post: the Red-first check on the PR body failed to run" >&2; unchecked=1 ;;
   esac
+  # A problem found wins over a check that couldn't run, so the lane sees what to fix.
   if [ "$problems" -ne 0 ]; then
     echo "post: refused; nothing posted. Fix the above and run post again." >&2
     return 1
   fi
+  [ "$unchecked" -eq 0 ] || { echo "post: nothing posted" >&2; return 3; }
   # No retry: a 5xx may still have posted, and a second copy would land in the audit trail.
   gh pr comment "$pr" --body-file "$file"
 }
