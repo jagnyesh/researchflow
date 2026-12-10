@@ -589,14 +589,15 @@ class SQLGenerator:
         """Read one comparison and its age from text holding exactly one number."""
         # Inclusive forms first: "65 or over" contains "over" and ">=" contains ">" (#404).
         # Word boundaries keep "senior over 65" strict.
-        # "> = 65" and "equal to or greater than 65" too (#554).
+        # "> = 65", "equal to or greater than 65" and "at or above 65" too (#554).
+        at_or = r"\b(?:at|equal(?:\s+to)?)\s+or\s+"
         ge_pattern = (
-            r">\s*=|=>|≥|\bat least\b|\bequal\s+to\s+or\s+(?:greater|more|older)\s+than\b"
-            rf"|{SQLGenerator._AGE_GE_AFTER}"
+            rf">\s*=|=>|≥|\bat least\b|{at_or}(?:greater|more|higher|older|over|above)"
+            rf"(?:\s+than)?\b|{SQLGenerator._AGE_GE_AFTER}"
         )
         le_pattern = (
-            r"<\s*=|=<|≤|\bat most\b|\bequal\s+to\s+or\s+(?:less|fewer|younger)\s+than\b"
-            rf"|{SQLGenerator._AGE_LE_AFTER}"
+            rf"<\s*=|=<|≤|\bat most\b|{at_or}(?:less|fewer|lower|younger|under|below)"
+            rf"(?:\s+than)?\b|{SQLGenerator._AGE_LE_AFTER}"
         )
         # Whole words: "recovered" holds "over" and "undergoing" holds "under". Letters bound
         # them, not \b, so "over65" still counts.
@@ -609,10 +610,13 @@ class SQLGenerator:
         rest = re.sub(f"{ge_pattern}|{le_pattern}", " ", text)
         gt = ">" in rest or re.search(gt_words, rest)
         lt = "<" in rest or re.search(lt_words, rest)
-        # Exact only when "=" or "==" is the only symbol left, or "exactly" with none:
-        # "!=", "! = 65", "=/=" and "~=" fail as before.
+        # Exact only when "=" or "==" is the only symbol left, or "exactly" with none, and
+        # every word left is filler: "!=", "! = 65", "age = 65 plus" and "reject = 65" fail.
         sym = re.sub(r"[\sa-z0-9().:,']", "", rest)
-        eq = sym in ("=", "==") or (sym == "" and re.search(r"\bexactly\b", rest))
+        filler = {"age", "is", "of", "old", "year", "years", "yrs", "exactly"}
+        eq = set(re.findall(r"[a-z]+", rest)) <= filler and (
+            sym in ("=", "==") or (sym == "" and re.search(r"\bexactly\b", rest))
+        )
         # An "and over" left in rest missed the age before it; unless an age follows
         # ("adults and over 65"), it meant inclusive and must not build > 65.
         and_form = r"\band\s+(?:older|over|above|younger|under|below)\b(?!\s*(?:than\s*)?\d)"
@@ -621,9 +625,10 @@ class SQLGenerator:
         if (ge or gt) and (le or lt):
             # "under 65 and over": one number, both directions (ADR 0043).
             return None, None
-        if (eq and (ge or gt or le or lt)) or ("=" in sym and not eq):
-            # "= 65 or more" is exact and a bound for one number; "> or = 65" and
-            # "! = 65" hold an "=" that is neither (#553).
+        exact_mark = "=" in sym or re.search(r"\bexactly\b", rest)
+        if (eq and (ge or gt or le or lt)) or (exact_mark and not eq):
+            # "= 65 or more" is exact and a bound for one number; "> or = 65", "! = 65" and
+            # "exactly over 65" hold an exact mark that is neither (#553).
             return None, None
         if (ge and gt) or (le and lt):
             # "> 65 or more": strict and inclusive for one bound (ADR 0043).
