@@ -13,8 +13,8 @@ related: [0009-sprint-6-1-split-human-agent-auth.md]
 
 **Decision.** The owner chose this over unmounting `/a2a` and `/mcp` on 2026-12-09.
 
-- **Clients come from configuration.** `A2A_CLIENTS` lists `client_id:client_secret` pairs, comma-separated. `/a2a/token` issues a token only for a listed pair, compared in constant time. With the variable unset, every caller gets a 401. Nothing in `app/` or `scripts/` calls `/a2a/token` today, so no deployment needs a client until one is added.
+- **Clients come from configuration.** `A2A_CLIENTS` lists `client_id:client_secret` pairs, comma-separated. A secret may contain `:`, and if an id is listed twice the last entry wins. `/a2a/token` issues a token only for a listed pair, compared in constant time. With the variable unset, every caller gets a 401. Nothing in `app/` or `scripts/` calls `/a2a/token` today, so no deployment needs a client until one is added.
 - **Production refuses a weak signing secret.** With `ENVIRONMENT=production`, signing or verifying a service token raises when `A2A_JWT_SECRET` is unset or `devsecret`. The check runs on every sign and verify, so every entry point is gated, and the FastAPI lifespan also runs it at startup. This is the #279 pattern for `JWT_SECRET_KEY`.
-- **An empty `sub` is not a principal.** `verify_service_token` returns `None` for a token whose `sub` is empty or missing.
+- **A token needs a usable `sub` and an `exp`.** `verify_service_token` returns `None` for a token whose `sub` is missing, blank or not a string, whose `exp` is missing, or whose `exp`, `nbf` or `iat` is null.
 
-**Not decided here.** Per-client scopes, secret rotation and hashed secrets at rest. ADR 0009's split of human and agent auth is unchanged.
+**Not decided here.** Per-client scopes, secret rotation and hashed secrets at rest. A token stays valid until its `exp` (one hour) even after its client leaves `A2A_CLIENTS`, because verification checks the signature, not the current client list. ADR 0009's split of human and agent auth is unchanged.

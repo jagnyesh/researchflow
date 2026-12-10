@@ -72,12 +72,20 @@ def test_no_configured_clients_means_no_tokens(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "claims", [{"sub": ""}, {"sub": "  "}, {}, {"sub": "agent-x", "exp": None}]
+    "claims",
+    [
+        {"sub": ""},
+        {"sub": "  "},
+        {},
+        {"sub": "agent-x", "exp": "MISSING"},
+        {"sub": "agent-x", "exp": None},
+        {"sub": "agent-x", "nbf": None},
+    ],
 )
 def test_a_token_without_a_usable_sub_or_exp_is_not_a_principal(monkeypatch, claims):
     monkeypatch.delenv("ENVIRONMENT", raising=False)
     claims = {"exp": 9999999999, **claims}
-    if claims["exp"] is None:
+    if claims["exp"] == "MISSING":
         del claims["exp"]
     token = jwt.encode(claims, a2a_auth.get_a2a_jwt_secret(), algorithm="HS256")
     assert a2a_auth.verify_service_token(token) is None
