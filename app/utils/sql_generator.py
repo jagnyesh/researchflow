@@ -573,7 +573,7 @@ class SQLGenerator:
         if len(joins) != 1:
             return None, None
         join = joins[0]
-        if join.group(1) == "or" and re.match(r"\s*equal", text[start + join.end() :]):
+        if join.group(1) == "or" and re.match(r"[^a-z0-9]*equal", text[start + join.end() :]):
             # "under 18 or equal, at or above 65": the "or" belongs to "or equal" (#571).
             return None, None
         bounds = (

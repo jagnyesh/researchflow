@@ -532,6 +532,9 @@ def test_an_at_or_bound_in_a_two_bound_age_keeps_the_boundary_age(details, join,
         "under 18, at or-above 65",
         "under 18, at-or-above 65",
         "65 at or above, at or-below 18",
+        "under 18 or-equal, at or above 65",
+        "under 18 or (equal), at or above 65",
+        "over 65 or/equal, at or under 18",
     ],
 )
 def test_an_at_or_bound_with_no_join_word_fails_the_request(side, details):
