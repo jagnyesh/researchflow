@@ -565,6 +565,7 @@ async def test_the_api_reports_a_refused_decision(facade, saver, ran, monkeypatc
     assert first.status_code == 200, first.text
     assert repeat.status_code == 400, repeat.text
     assert "already approved" in repeat.json()["detail"]
+    assert (await _review(pending.id))[1] == REVIEWER  # from the token, not the body
 
 
 # ---- #434: the reviewer's choice, not the note's wording, picks the route ----

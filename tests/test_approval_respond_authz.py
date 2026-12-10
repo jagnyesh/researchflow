@@ -80,6 +80,21 @@ async def test_a_researcher_cannot_decide_an_approval_even_on_their_own_request(
 
 
 @pytest.mark.asyncio
+async def test_a_researcher_naming_a_reviewer_cannot_decide_an_approval(setup):
+    """The pre-#248 body shape: a researcher approved a gate under someone else's name."""
+    client, owner, approval_id = setup
+
+    response = await client.post(
+        f"/approvals/{approval_id}/respond",
+        json={"decision": "approve", "reviewer": "forged@example.org"},
+        headers=_token(owner, "researcher"),
+    )
+
+    assert response.status_code == 403, response.text
+    assert await _review(approval_id) == ("pending", None)
+
+
+@pytest.mark.asyncio
 async def test_no_token_cannot_decide_an_approval(setup):
     client, _, approval_id = setup
 
