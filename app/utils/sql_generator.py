@@ -47,7 +47,8 @@ class SQLGenerator:
     )
     # The "or" in "at or above 65" and "equal to or under 18" names an inclusive bound
     # (#554). It is never the join between two bounds (#571).
-    _AT_OR = r"\b(?:at|equals?(?:\s+to)?)\s+or\s+"
+    # "at-or-above", "at/or above" and "at or-below" are spelled the same way.
+    _AT_OR = r"\b(?:at|equals?(?:\s+to)?)[\s/-]+or[\s/-]+"
     # "familial" and "FH" are left out: they also name the patient's own diagnosis,
     # as in familial hypercholesterolemia.
     _FAMILY_HISTORY = re.compile(
@@ -572,7 +573,7 @@ class SQLGenerator:
         if len(joins) != 1:
             return None, None
         join = joins[0]
-        if re.match(r"\s*equal", text[start + join.end() :]):
+        if join.group(1) == "or" and re.match(r"\s*equal", text[start + join.end() :]):
             # "under 18 or equal, at or above 65": the "or" belongs to "or equal" (#571).
             return None, None
         bounds = (

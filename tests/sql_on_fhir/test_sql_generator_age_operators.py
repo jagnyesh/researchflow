@@ -496,6 +496,11 @@ def test_an_or_age_word_after_the_age_stays_inclusive(details, expected):
         ("at or below 17 or over 65", "OR", ("<=", 17), (">", 65)),
         ("at or above 18 and under 65", "AND", (">=", 18), ("<", 65)),
         ("equal to or greater than 18 and at or below 65", "AND", (">=", 18), ("<=", 65)),
+        ("over 18 and equal to or under 65", "AND", (">", 18), ("<=", 65)),
+        ("at or-below 18 or at or over 65", "OR", ("<=", 18), (">=", 65)),
+        ("under 18 or at-or-above 65", "OR", ("<", 18), (">=", 65)),
+        ("under 18 or at/or above 65", "OR", ("<", 18), (">=", 65)),
+        ("under 18 or at or/above 65", "OR", ("<", 18), (">=", 65)),
     ],
 )
 def test_an_at_or_bound_in_a_two_bound_age_keeps_the_boundary_age(details, join, first, second):
@@ -524,6 +529,9 @@ def test_an_at_or_bound_in_a_two_bound_age_keeps_the_boundary_age(details, join,
         "under 18 or equal or over 65",
         "at or > 65",
         "at or just above 65",
+        "under 18, at or-above 65",
+        "under 18, at-or-above 65",
+        "65 at or above, at or-below 18",
     ],
 )
 def test_an_at_or_bound_with_no_join_word_fails_the_request(side, details):
