@@ -70,7 +70,7 @@ A reviewer decides in the admin dashboard or through `POST /approvals/{approval_
 
 - The facade refuses a decision unless the approval is pending and the graph is paused at that approval's gate.
 - `FullWorkflow.apply_approval_decision` writes the decision into the paused gate and re-runs the gate's router. The graph then resumes.
-- The `reviewer` is free text. The user roles in code are `researcher`, `data_steward`, and `admin`. No role limits who can decide ([#248](https://github.com/jagnyesh/researchflow/issues/248)), and the dashboard has no login.
+- The user roles in code are `researcher`, `data_steward`, and `admin`. Over the API only `admin` and `data_steward` decide, and the reviewer is the signed-in user ([#248](https://github.com/jagnyesh/researchflow/issues/248)). In the dashboard the reviewer is free text, and the dashboard has no login ([#39](https://github.com/jagnyesh/researchflow/issues/39)).
 - `AUTO_APPROVE_FOR_DEV=true` removes all four pauses. The workflow refuses to start with that setting when `ENVIRONMENT=production`.
 
 ### Timeouts
