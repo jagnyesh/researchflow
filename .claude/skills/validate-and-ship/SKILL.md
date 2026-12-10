@@ -68,7 +68,7 @@ Rebase onto latest `main`, push the branch: `git push -u origin <branch>`.
 The Step 2 verdict must live on the PR as a comment bound to the exact commit it covers — prose in the PR body is not attestation (it isn't timestamped against pushes). Immediately after the PR opens:
 
 1. `sha=$(git rev-parse HEAD)` — confirm it equals `gh pr view <n> --json headRefOid -q .headRefOid` (you just pushed it; mismatch → stop and reconcile).
-2. Write the attestation to a scratch file (multi-line → file, hook rule), then `gh pr comment <n> --body-file <file>`:
+2. Write the attestation to a scratch file (multi-line → file, hook rule), then post it with `scripts/attestation.sh post <n> <file>`, never a raw `gh pr comment`:
 
    ```
    ## Review attestation
@@ -82,7 +82,7 @@ The Step 2 verdict must live on the PR as a comment bound to the exact commit it
 
    Findings format (`scripts/review_metrics.py` parses it): one finding per line, nested under `- Findings:`, as `  - finding <n>: <text> → <disposition>`. The disposition starts with one of `fixed`, `accepted`, `filed #<n>` (a new issue), `routed to #<n>` (a comment on an existing open issue) or `noted, not filed` (Step 3). A `filed #<n>` names the new issue that counts as a follow-up (§6). Several issues are written `#a, #b` or `#a and #b`. Write `- Findings: none` when the review found nothing. A note about the review process goes on its own line starting `  - process:` and isn't a finding.
 
-   Before posting, run `python3 scripts/review_metrics.py --check-body <file>` on the scratch file. It uses the parser the metrics use, prints each problem as `attestation format: ...` and exits 1; fix the file and re-run until it prints `attestation format ok`. It also refuses a body whose `- Reviewed-Commit:` line is missing, misspelled or not 40 hex characters.
+   `post` checks before it posts (#561). It runs `python3 scripts/review_metrics.py --check-body <file>`, the parser the metrics use, on the scratch file, and the Red-first rule (Step 1) on the PR's current body. On any problem it prints each one, as `attestation format: ...` or `red-first: ...`, posts nothing and exits 1; fix the file or the PR body and run `post` again. `--check-body` also refuses a body whose `- Reviewed-Commit:` line is missing, misspelled or not 40 hex characters. Exit 3 means a check couldn't run, and nothing was posted. On 2026-12-04 three of six lanes skipped the pre-post check when it was only an instruction (#556, #557, #560), and each turned the status red until a second comment.
 
    The required `attestation` status (7.6) runs the same parser on the root attestation, the one the 7.5 reader prints as `ROOT` (#542). The status fails when a problem leaves a metric empty: no `- Findings:` line, a nested line that isn't `finding <n>:`, a finding with a missing or unknown disposition, inline text other than `none`, a blank line inside the block, or no pass count on a Reviewer line. #536 and #539 merged with roots like that. Soft warnings that `--check-body` also prints, such as an attestation that files two issues, don't fail the status. A carry-forward's own `Findings: as in the root attestation` isn't checked. To fix a root that fails, post a new attestation for the same commit, with the same verdict and findings written in the format, and leave the old one unedited. That corrects the record without a new review, so it needs no Step 2 pass. If the PR's head has moved past that commit since, the status carries the corrected root across a clean merge from main itself (7.4), so no new carry-forward comment is needed.
 
@@ -105,7 +105,7 @@ The Step 2 verdict must live on the PR as a comment bound to the exact commit it
    - **No file was changed by both the PR and main since they diverged.** So git never had to merge file contents, and no merge driver, `merge.default` setting, `.gitattributes` or rename-following can shape the result. `-c merge.directoryRenames=false` stops git moving a file the PR added into a directory that main renamed. The #361 review got a real conflict to pass as "clean" through each of those, until this guard replaced an attribute check.
    - **The new head's tree is exactly what git produces by merging the reviewed commit with that main commit.**
 
-   If main touched any of the PR's files, that's a fresh review, even when git merged them cleanly. A manual carry-forward comment is optional: it adds a record, and the status re-checks it, but the status doesn't need it. Post one only when all three `-ok` lines print, in this shape:
+   If main touched any of the PR's files, that's a fresh review, even when git merged them cleanly. A manual carry-forward comment is optional: it adds a record, and the status re-checks it, but the status doesn't need it. Post one only when all three `-ok` lines print, with `scripts/attestation.sh post <n> <file>`, in this shape. For a body with a `- Carried-From:` line, `post` checks that line and `- Reviewed-Commit:` are 40 hex characters in place of `--check-body`, and still checks the PR body's Red-first line:
 
    ```
    ## Review attestation

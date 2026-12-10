@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The review-attestation reader. One copy, called by .github/workflows/attestation.yml
-# and by .claude/skills/validate-and-ship (Steps 7.4, 7.5 and 8), so the two can't drift.
+# and by .claude/skills/validate-and-ship (Steps 7, 7.4, 7.5 and 8), so the two can't drift.
 #
+#   attestation.sh post   <pr> <file>   check an attestation and the PR body, then post it (Step 7); refuses on any problem
 #   attestation.sh read   <pr>          print the 7.5 reader's lines (EDITED, NEWEST, ROOT, MISSING, IGNORED)
 #   attestation.sh carry  <pr> <root>   run the 7.4 carry-forward checks against the PR's head
 #   attestation.sh status <pr>          decide the `attestation` status: prints "<state>\t<head-sha>\t<description>"
@@ -9,11 +10,11 @@
 #
 # Needs gh (authenticated; GH_REPO selects the repo when not run inside a clone of it). `carry` and
 # `status` also need a clone with `origin` pointing at the repo. Nothing here checks out, builds or
-# runs the PR's code: it reads comments through the API and runs git plumbing on fetched objects.
+# runs the PR's code: it reads comments through the API (`post` also writes one) and runs git plumbing on fetched objects.
 set -euo pipefail
 
 usage() {
-  sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -246,8 +247,43 @@ set_status() {
     -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null
 }
 
+# Step 7's post, behind the checks a lane used to be told to run first (#561). Posts nothing, and exits
+# 1, when the body fails `review_metrics.py --check-body` or the PR body fails the Red-first rule; exits
+# 3, also posting nothing, when a check can't run. A carry-forward (a `- Carried-From:` line) skips
+# --check-body, whose Findings and Reviewer rules a carry doesn't follow, and needs both commit lines.
+post() {
+  local file=$1 metrics body out rc key problems=0
+  metrics="$(dirname "$0")/review_metrics.py"
+  [ -f "$file" ] || { echo "post: no such file: $file" >&2; return 3; }
+  if grep -q '^- Carried-From:' "$file"; then
+    for key in Reviewed-Commit Carried-From; do
+      grep -Eq "^- $key: [0-9a-f]{40}[[:space:]]*\$" "$file" \
+        || { echo "attestation format: no \`- $key: <40-hex sha>\` line (spelled exactly)" >&2; problems=1; }
+    done
+  else
+    python3 -I "$metrics" --check-body "$file" >/dev/null || problems=1
+  fi
+  body=$(gh_retry pr view "$pr" --json body -q .body) || return 3
+  out=$(printf '%s\n' "$body" | python3 -I "$metrics" --check-red-first -) && rc=0 || rc=$?
+  case $rc in
+    0) ;;
+    10) echo "red-first: $out" >&2; problems=1 ;;
+    *) echo "post: the Red-first check failed to run" >&2; return 3 ;;
+  esac
+  if [ "$problems" -ne 0 ]; then
+    echo "post: refused; nothing posted. Fix the above and run post again." >&2
+    return 1
+  fi
+  # No retry: a 5xx may still have posted, and a second copy would land in the audit trail.
+  gh pr comment "$pr" --body-file "$file"
+}
+
 case "$cmd" in
   set-status) set_status ;;
+  post)
+    [ -n "${3:-}" ] || usage
+    post "$3"
+    ;;
   read) read_attestations ;;
   carry)
     [ -n "${3:-}" ] || usage

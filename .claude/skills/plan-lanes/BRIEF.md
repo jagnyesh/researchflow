@@ -49,6 +49,9 @@ Never:
 - Print a secret, or put real patient or person data in a test, log, commit or screenshot.
 - Bypass git hooks, or rebase or force-push after the attestation. Update a stale PR by
   merging origin/main in (validate-and-ship Step 7.4).
+- Post an attestation with a raw `gh pr comment`. Post it with
+  `scripts/attestation.sh post <n> <file>`, which posts nothing when the attestation or the
+  PR body's Red-first line fails its check (validate-and-ship Step 7).
 
 If a check keeps failing or you stall, escalate in this order: give the model a check it can run (a failing test, a command that prints the value), then raise effort one level, then, on a Sonnet lane, ask your Opus advisor, then ask the user before moving up a model. You do not change your own model.
 
