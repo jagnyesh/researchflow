@@ -585,6 +585,8 @@ class WorkflowPersistence:
             "feasibility_score": 0.0,
             "estimated_cohort_size": None,
             "feasible": False,
+            "warnings": [],
+            "recommendations": [],
             "phenotype_approved": None,
             "phenotype_rejection_reason": None,
             # Kickoff phase
@@ -632,6 +634,8 @@ class WorkflowPersistence:
             state["feasibility_score"] = feasibility_report.feasibility_score
             state["estimated_cohort_size"] = feasibility_report.estimated_cohort_size
             state["phenotype_sql"] = feasibility_report.phenotype_sql
+            state["warnings"] = feasibility_report.warnings or []
+            state["recommendations"] = feasibility_report.recommendations or []
 
         # Populate DataDelivery if exists
         if delivery:
