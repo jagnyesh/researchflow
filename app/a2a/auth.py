@@ -1,7 +1,8 @@
 import os
 import time
 from typing import Optional
-from jose import jwt, JWTError
+import jwt
+from jwt import PyJWTError as JWTError
 
 _SECRET = os.getenv("A2A_JWT_SECRET", "devsecret")
 

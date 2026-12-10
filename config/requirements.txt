@@ -6,10 +6,10 @@ sqlalchemy-utils>=0.41  # Sprint 6.1 Phase 3b: column-level encryption (StringEn
 asyncpg==0.28.0
 aiosqlite>=0.20  # Required by langgraph-checkpoint-sqlite
 pydantic[email]  # Email validation for user management
-python-jose[cryptography]==3.3.0  # JWT tokens
+PyJWT==2.15.1  # JWT tokens (replaced python-jose, #569)
 passlib[bcrypt]==1.7.4  # Password hashing
 bcrypt==3.2.2  # Compatible version for passlib 1.7.4
-python-multipart==0.0.9  # Form data parsing for authentication
+python-multipart==0.0.34  # Form data parsing for authentication
 pytest
 pytest-asyncio
 alembic
@@ -52,4 +52,4 @@ greenlet==3.2.4
 
 # Sprint 6: Security Baseline dependencies
 slowapi==0.1.9  # Rate limiting middleware
-cryptography==42.0.5  # Encryption at rest
+cryptography==51.0.1  # Encryption at rest
