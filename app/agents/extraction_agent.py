@@ -140,10 +140,12 @@ def _check_file_names(data_elements) -> None:
     # Two elements that write one file lose one's rows (#499). The demographic
     # elements share Demographics.csv on purpose, and all_data_combined.csv is
     # the package's own. Names compare as a case-insensitive filesystem sees them.
-    writers = {"all_data_combined.csv": (None, "combined")}
+    # The package's own writers are sentinels, so no element name can equal one.
+    combined, demographics = object(), object()
+    writers = {"all_data_combined.csv": (None, combined)}
     for position, name in enumerate(data_elements, start=1):
         if name.lower() in CONSOLIDATED_DEMOGRAPHIC_ELEMENTS:
-            filename, writer = "Demographics.csv", "demographics"
+            filename, writer = "Demographics.csv", demographics
         else:
             filename, writer = f"{name}.csv", name
         first_position, first_writer = writers.setdefault(

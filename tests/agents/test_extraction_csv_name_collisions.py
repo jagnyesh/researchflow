@@ -24,13 +24,15 @@ DEMOGRAPHICS_FORM_LABEL = "Demographics (age, gender, race)"
     "elements, expected",
     [
         ([DEMOGRAPHICS_FORM_LABEL, "Lab B", "Demographics"], "positions 1 and 3"),
+        # The requirements agent's fallback list names a lowercase "demographics".
+        ([DEMOGRAPHICS_FORM_LABEL, "demographics"], "positions 1 and 2"),
         (["Lab B", "all_data_combined"], "position 2"),
         (["Lab B", "ALL_DATA_COMBINED"], "position 2"),
         (["Lab A", "Lab B", "lab a"], "positions 1 and 3"),
         # The same name, composed and decomposed, as macOS's filesystem matches them.
         (["Café", "Café"], "positions 1 and 2"),
     ],
-    ids=["demographics", "combined", "combined-case", "case", "unicode-normalization"],
+    ids=["demographics", "demographics-lowercase", "combined", "combined-case", "case", "unicode-normalization"],
 )
 async def test_elements_that_write_one_file_fail_before_anything_runs(
     monkeypatch, delivery_dir, caplog, task, elements, expected
