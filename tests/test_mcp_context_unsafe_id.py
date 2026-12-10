@@ -33,6 +33,7 @@ async def test_unsafe_request_id_gets_400_without_echo_or_write(
     work = tmp_path / "a" / "b"
     work.mkdir(parents=True)
     monkeypatch.chdir(work)
+    monkeypatch.setenv("A2A_CLIENTS", "agent-x:agent-x-secret")  # pragma: allowlist secret
     if request_id == "ABSOLUTE":
         request_id = str(tmp_path / "xsentinel")
 
@@ -40,7 +41,7 @@ async def test_unsafe_request_id_gets_400_without_echo_or_write(
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             token = (
                 await client.post(
-                    "/a2a/token", json={"client_id": "agent-x", "client_secret": "agent-x"}
+                    "/a2a/token", json={"client_id": "agent-x", "client_secret": "agent-x-secret"}
                 )
             ).json()["access_token"]
             response = await client.post(

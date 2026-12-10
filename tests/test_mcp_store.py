@@ -74,13 +74,14 @@ async def test_post_context_cannot_write_outside_the_context_directory(
     work = tmp_path / "a" / "b"
     work.mkdir(parents=True)
     monkeypatch.chdir(work)  # FileContextStore() defaults to ./mcp_contexts
+    monkeypatch.setenv("A2A_CLIENTS", "agent-x:agent-x-secret")  # pragma: allowlist secret
     if request_id == "ABSOLUTE":
         request_id = str(tmp_path / "absolute")
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         token = (
             await client.post(
-                "/a2a/token", json={"client_id": "agent-x", "client_secret": "agent-x"}
+                "/a2a/token", json={"client_id": "agent-x", "client_secret": "agent-x-secret"}
             )
         ).json()["access_token"]
         response = await client.post(
