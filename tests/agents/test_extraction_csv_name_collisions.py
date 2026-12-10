@@ -32,7 +32,14 @@ DEMOGRAPHICS_FORM_LABEL = "Demographics (age, gender, race)"
         # The same name, composed and decomposed, as macOS's filesystem matches them.
         (["Café", "Café"], "positions 1 and 2"),
     ],
-    ids=["demographics", "demographics-lowercase", "combined", "combined-case", "case", "unicode-normalization"],
+    ids=[
+        "demographics",
+        "demographics-lowercase",
+        "combined",
+        "combined-case",
+        "case",
+        "unicode-normalization",
+    ],
 )
 async def test_elements_that_write_one_file_fail_before_anything_runs(
     monkeypatch, delivery_dir, caplog, task, elements, expected

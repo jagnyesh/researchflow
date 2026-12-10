@@ -153,9 +153,13 @@ def _check_file_names(data_elements) -> None:
         )
         if first_writer != writer:
             if first_position is None:
-                message = f"Data element at position {position} names a file the package writes itself"
+                message = (
+                    f"Data element at position {position} names a file the package writes itself"
+                )
             else:
-                message = f"Data elements at positions {first_position} and {position} name the same file"
+                message = (
+                    f"Data elements at positions {first_position} and {position} name the same file"
+                )
             logger.error(message)
             raise ValueError(message)
 
