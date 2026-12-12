@@ -12,6 +12,7 @@ import logging
 import numbers
 import os
 import re
+import unicodedata
 from app.schemas._errors import log_internal_error
 import pandas as pd
 from langsmith import traceable
@@ -107,6 +108,15 @@ FORM_DATA_ELEMENTS = [
 ]
 
 
+# Lowercased names whose rows _format_data merges into one Demographics.csv.
+CONSOLIDATED_DEMOGRAPHIC_ELEMENTS = {
+    "family name",
+    "given name",
+    "date of birth",
+    "demographics (age, gender, race)",
+}
+
+
 def canonical_data_element(name: str) -> Optional[str]:
     """Map a form label or an LLM-normalized name to a DATA_ELEMENT_SOURCES id."""
     key = re.sub(r"\(.*?\)", "", name).lower()
@@ -139,6 +149,32 @@ def _check_file_names(data_elements) -> None:
         if not _can_be_file_name(name):
             message = f"Data element at position {position} has a name that can't be a file name"
             # The workflow's PHI-safe failure log drops exception text; say it here.
+            logger.error(message)
+            raise ValueError(message)
+
+    # Two elements that write one file lose one's rows (#499). The demographic
+    # elements share Demographics.csv on purpose, and all_data_combined.csv is
+    # the package's own. Names compare as a case-insensitive filesystem sees them.
+    # The package's own writers are sentinels, so no element name can equal one.
+    combined, demographics = object(), object()
+    writers = {"all_data_combined.csv": (None, combined)}
+    for position, name in enumerate(data_elements, start=1):
+        if name.lower() in CONSOLIDATED_DEMOGRAPHIC_ELEMENTS:
+            filename, writer = "Demographics.csv", demographics
+        else:
+            filename, writer = f"{name}.csv", name
+        first_position, first_writer = writers.setdefault(
+            unicodedata.normalize("NFC", filename).casefold(), (position, writer)
+        )
+        if first_writer != writer:
+            if first_position is None:
+                message = (
+                    f"Data element at position {position} names a file the package writes itself"
+                )
+            else:
+                message = (
+                    f"Data elements at positions {first_position} and {position} name the same file"
+                )
             logger.error(message)
             raise ValueError(message)
 
@@ -682,22 +718,13 @@ class DataExtractionAgent(BaseAgent):
                 )
 
             try:
-                # Define demographic data elements that should be consolidated
-                # Bug fix: Use lowercase keys for case-insensitive matching
-                demographic_elements = {
-                    "family name": "family_name",
-                    "given name": "given_name",
-                    "date of birth": "birth_date",
-                    "demographics (age, gender, race)": "demographics_full",
-                }
-
                 # Separate demographic and non-demographic data
                 demographic_data = {}
                 non_demographic_data = {}
 
                 for element_name, records in data.items():
                     # Bug fix: Case-insensitive comparison
-                    if element_name.lower() in demographic_elements:
+                    if element_name.lower() in CONSOLIDATED_DEMOGRAPHIC_ELEMENTS:
                         demographic_data[element_name] = records
                     else:
                         non_demographic_data[element_name] = records
